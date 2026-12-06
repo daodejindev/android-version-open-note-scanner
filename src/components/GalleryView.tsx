@@ -1,0 +1,382 @@
+import React, { useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Trash2,
+  FileText,
+  Download,
+  Info,
+  CheckSquare,
+  X,
+  Camera,
+  Check,
+} from 'lucide-react';
+import { ScannedDoc } from '../types/scanner';
+import { mergeImagesToPdf } from '../utils/pdfHelper';
+import { saveDocumentsLocally } from '../utils/shareHelper';
+import { ConfirmDialog } from './Dialogs';
+
+interface GalleryViewProps {
+  documents: ScannedDoc[];
+  onBackToScanner: () => void;
+  onOpenDocument: (index: number) => void;
+  onDeleteDocuments: (ids: string[]) => Promise<void>;
+  onClearAllDocuments: () => Promise<void>;
+  onOpenAbout: () => void;
+  onToast: (message: string) => void;
+}
+
+export const GalleryView: React.FC<GalleryViewProps> = ({
+  documents,
+  onBackToScanner,
+  onOpenDocument,
+  onDeleteDocuments,
+  onClearAllDocuments,
+  onOpenAbout,
+  onToast,
+}) => {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const isDragSelectingRef = useRef(false);
+  const ignoreNextClickRef = useRef(false);
+
+  const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
+  const targetDocs = selectionMode && selectedDocs.length > 0 ? selectedDocs : documents;
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      if (next.size === 0) {
+        setSelectionMode(false);
+      } else {
+        setSelectionMode(true);
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setSelectionMode(false);
+  };
+
+  const selectAll = () => {
+    setSelectionMode(true);
+    setSelectedIds(new Set(documents.map((d) => d.id)));
+  };
+
+  const handlePointerDown = (id: string) => {
+    longPressTimerRef.current = window.setTimeout(() => {
+      ignoreNextClickRef.current = true;
+      isDragSelectingRef.current = true;
+      setSelectionMode(true);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    }, 420);
+  };
+
+  const handlePointerUpOrCancel = () => {
+    if (longPressTimerRef.current !== null) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    isDragSelectingRef.current = false;
+  };
+
+  const handlePointerEnter = (id: string) => {
+    if (isDragSelectingRef.current) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    }
+  };
+
+  const handleItemClick = (id: string, index: number) => {
+    if (ignoreNextClickRef.current) {
+      ignoreNextClickRef.current = false;
+      return;
+    }
+    if (selectionMode) {
+      toggleSelected(id);
+    } else {
+      onOpenDocument(index);
+    }
+  };
+
+  const handlePdfExport = async () => {
+    if (targetDocs.length === 0) {
+      onToast('Aucun document sélectionné.');
+      return;
+    }
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const fileName = await mergeImagesToPdf(targetDocs);
+      if (fileName) {
+        onToast(`PDF enregistré localement : ${fileName}`);
+      }
+    } catch {
+      onToast('Échec de la création du PDF local.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleSaveLocally = async () => {
+    if (targetDocs.length === 0) {
+      onToast('Aucun document sélectionné.');
+      return;
+    }
+    await saveDocumentsLocally(targetDocs);
+    onToast(
+      targetDocs.length === 1
+        ? `Image enregistrée : ${targetDocs[0].fileName}`
+        : `${targetDocs.length} images enregistrées localement`
+    );
+  };
+
+  const handleConfirmDelete = async () => {
+    const ids = Array.from(selectedIds);
+    setShowDeleteConfirm(false);
+    await onDeleteDocuments(ids);
+    clearSelection();
+    onToast(
+      ids.length === 1 ? '1 document supprimé' : `${ids.length} documents supprimés`
+    );
+  };
+
+  return (
+    <div
+      className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col select-none"
+      onPointerUp={handlePointerUpOrCancel}
+      onPointerCancel={handlePointerUpOrCancel}
+    >
+      {/* Clean Mobile Top Bar */}
+      <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={selectionMode ? clearSelection : onBackToScanner}
+              aria-label={selectionMode ? 'Quitter la sélection' : 'Retour au scanner'}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            >
+              {selectionMode ? (
+                <X className="w-5 h-5" />
+              ) : (
+                <ArrowLeft className="w-5 h-5" />
+              )}
+            </button>
+            <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 truncate tabular-nums">
+              {selectionMode
+                ? `${selectedIds.size} sélectionné${selectedIds.size > 1 ? 's' : ''}`
+                : 'Documents scannés'}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {documents.length > 0 && !selectionMode && (
+              <button
+                type="button"
+                onClick={() => setSelectionMode(true)}
+                className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl text-slate-700 hover:bg-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CheckSquare className="w-4 h-4 text-[#009640]" />
+                <span>Sélectionner</span>
+              </button>
+            )}
+
+            {selectionMode && documents.length > 0 && (
+              <button
+                type="button"
+                onClick={selectedIds.size === documents.length ? clearSelection : selectAll}
+                className="min-h-[44px] px-3 flex items-center rounded-xl text-[#009640] hover:bg-emerald-50 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {selectedIds.size === documents.length ? 'Aucun' : 'Tout'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenAbout}
+              title="À propos"
+              aria-label="À propos"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <Info className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Gallery Grid */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 pb-28">
+        {documents.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 mb-4 shadow-xs">
+              <Camera className="w-8 h-8" />
+            </div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              Aucun document enregistré
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-500 max-w-sm leading-relaxed">
+              Numérisez une carte d&apos;identité, un reçu ou une note. Tout reste
+              strictement sur votre appareil.
+            </p>
+            <button
+              type="button"
+              onClick={onBackToScanner}
+              className="mt-6 min-h-[48px] px-5 py-2.5 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+            >
+              Ouvrir le scanner
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+            {documents.map((doc, index) => {
+              const isSelected = selectedIds.has(doc.id);
+              return (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onPointerDown={() => handlePointerDown(doc.id)}
+                  onPointerEnter={() => handlePointerEnter(doc.id)}
+                  onClick={() => handleItemClick(doc.id, index)}
+                  className={`group relative rounded-2xl overflow-hidden bg-white border text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E676] cursor-pointer ${
+                    isSelected
+                      ? 'border-[#00C853] ring-2 ring-[#00C853]'
+                      : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="relative aspect-[3/4] w-full bg-slate-100 overflow-hidden">
+                    <img
+                      src={doc.thumbnailUrl || doc.dataUrl}
+                      alt={doc.fileName}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                    />
+
+                    {isSelected && (
+                      <div className="absolute inset-0 bg-[#00C853]/20 flex items-start justify-end p-2.5">
+                        <span className="w-7 h-7 rounded-full bg-[#00C853] text-white flex items-center justify-center shadow">
+                          <Check className="w-4 h-4" />
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Unboxed quiet metadata */}
+                  <div className="px-3 py-2.5">
+                    <div className="text-xs font-mono font-medium text-slate-900 truncate">
+                      {doc.fileName}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5 tabular-nums">
+                      <span>{doc.colorMode ? 'Couleur' : 'N&B'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{doc.format.toUpperCase()}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Thumb-Zone Bottom Action Bar */}
+      {documents.length > 0 && (
+        <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-4xl mx-auto px-3 sm:px-6 pt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePdfExport}
+              disabled={isExportingPdf || (selectionMode && selectedDocs.length === 0)}
+              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-45 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FileText className="w-4 h-4" />
+              <span>
+                {selectionMode && selectedDocs.length > 0
+                  ? `PDF (${selectedDocs.length})`
+                  : 'Tout exporter PDF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveLocally}
+              disabled={selectionMode && selectedDocs.length === 0}
+              className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#009640]" />
+              <span className="hidden sm:inline">Sauver image</span>
+            </button>
+
+            {selectionMode && selectedDocs.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Supprimer</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowClearAllConfirm(true)}
+                className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Tout supprimer</span>
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {showDeleteConfirm && (
+        <ConfirmDialog
+          title="Supprimer la sélection"
+          message={`Supprimer définitivement ${selectedIds.size} ${
+            selectedIds.size === 1 ? 'document' : 'documents'
+          } de l'appareil ?`}
+          confirmLabel="Supprimer"
+          cancelLabel="Annuler"
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setShowDeleteConfirm(false)}
+        />
+      )}
+
+      {showClearAllConfirm && (
+        <ConfirmDialog
+          title="Tout supprimer"
+          message={`Effacer définitivement les ${documents.length} ${
+            documents.length === 1 ? 'document stocké' : 'documents stockés'
+          } localement sur cet appareil ?`}
+          confirmLabel="Tout supprimer"
+          cancelLabel="Annuler"
+          onConfirm={async () => {
+            setShowClearAllConfirm(false);
+            clearSelection();
+            await onClearAllDocuments();
+          }}
+          onCancel={() => setShowClearAllConfirm(false)}
+        />
+      )}
+    </div>
+  );
+};

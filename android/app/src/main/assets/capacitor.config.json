@@ -1,0 +1,13 @@
+{
+	"appId": "com.todobom.opennotescanner",
+	"appName": "Open Note Scanner",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"allowNavigation": []
+	},
+	"android": {
+		"allowMixedContent": false,
+		"webContentsDebuggingEnabled": false
+	}
+}
