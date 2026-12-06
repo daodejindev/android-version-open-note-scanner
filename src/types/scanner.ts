@@ -26,11 +26,14 @@ export const STANDARD_TAG_IDS: StandardTagId[] = [
 
 export type DocumentPageFormat = '0' | '1.4142' | '1.5455' | '1.2941' | '0.0001';
 
+export type ExportFormat = 'pdf' | 'jpeg' | 'png';
+
 export interface AppSettings {
   matchAspect: boolean;
   documentPageFormat: DocumentPageFormat;
   customPageFormatWidth: number;
   customPageFormatHeight: number;
+  exportFormat: ExportFormat;
   savePng: boolean;
   bugRotate: boolean;
   storageFolder: string;
@@ -38,17 +41,38 @@ export interface AppSettings {
   tags: Record<StandardTagId, string>;
 }
 
+export interface ScannedPage {
+  id: string;
+  format: 'jpg' | 'png';
+  dataUrl: string;
+  originalDataUrl?: string;
+  sourceQuad?: Quad | null;
+  thumbnailUrl: string;
+  width: number;
+  height: number;
+  colorMode: boolean;
+  filterMode: boolean;
+  qrCode?: string;
+}
+
 export interface ScannedDoc {
   id: string;
   fileName: string;
   folder: string;
-  format: 'jpg' | 'png';
+  format: 'pdf' | 'jpg' | 'png';
+  pdfDataUrl?: string;
+  pages: ScannedPage[];
   dataUrl: string;
+  originalDataUrl?: string;
+  sourceQuad?: Quad | null;
   thumbnailUrl: string;
   width: number;
   height: number;
   createdAt: number;
   scanTopic?: string;
+  batchId?: string;
+  pageNumber?: number;
+  totalPages?: number;
   tags: string[];
   userComment: string;
   qrCode?: string;
@@ -56,4 +80,4 @@ export interface ScannedDoc {
   filterMode: boolean;
 }
 
-export type AppScreen = 'scanner' | 'gallery' | 'viewer' | 'settings';
+export type AppScreen = 'scanner' | 'gallery' | 'viewer' | 'edit' | 'settings';

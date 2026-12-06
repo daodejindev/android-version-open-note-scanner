@@ -11,21 +11,28 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  Crop,
+  SlidersHorizontal,
+  Camera,
 } from 'lucide-react';
 import { AppSettings, ScannedDoc, StandardTagId } from '../types/scanner';
 import { buildUserCommentWithTags, parseTagsFromComment } from '../utils/storage';
-import { mergeImagesToPdf } from '../utils/pdfHelper';
+import {
+  buildPdfDataUrlFromPages,
+  exportDocumentAsPdf,
+} from '../utils/pdfHelper';
 import { saveDocumentsLocally } from '../utils/shareHelper';
 import { AlertDialog, ConfirmDialog } from './Dialogs';
 import { TagEditorModal } from './TagEditorModal';
 import { StandardTagIcon } from './TagIcons';
+import { PageEditInitialTool } from './PageEditView';
 
 interface FullScreenViewerProps {
-  documents: ScannedDoc[];
-  currentIndex: number;
+  doc: ScannedDoc;
   settings: AppSettings;
-  onChangeIndex: (index: number) => void;
   onBack: () => void;
+  onEditPage: (pageIndex: number, initialTool: PageEditInitialTool) => void;
+  onRescanPage: (pageIndex: number) => void;
   onDeleteDocument: (id: string) => Promise<void>;
   onUpdateDocument: (doc: ScannedDoc) => Promise<void>;
   onOpenAbout: () => void;
@@ -33,17 +40,39 @@ interface FullScreenViewerProps {
 }
 
 export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
-  documents,
-  currentIndex,
+  doc,
   settings,
-  onChangeIndex,
   onBack,
+  onEditPage,
+  onRescanPage,
   onDeleteDocument,
   onUpdateDocument,
   onOpenAbout,
   onToast,
 }) => {
-  const doc = documents[currentIndex];
+  const pages =
+    doc.pages && doc.pages.length > 0
+      ? doc.pages
+      : [
+          {
+            id: doc.id,
+            format: doc.format === 'png' ? ('png' as const) : ('jpg' as const),
+            dataUrl: doc.dataUrl,
+            originalDataUrl: doc.originalDataUrl,
+            sourceQuad: doc.sourceQuad,
+            thumbnailUrl: doc.thumbnailUrl,
+            width: doc.width,
+            height: doc.height,
+            colorMode: doc.colorMode,
+            filterMode: doc.filterMode,
+            qrCode: doc.qrCode,
+          },
+        ];
+
+  const [pageIndex, setPageIndex] = useState(0);
+  const safePageIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
+  const currentPage = pages[safePageIndex];
+
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -61,27 +90,27 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
+    setPageIndex(0);
+  }, [doc.id]);
+
+  useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
-  }, [currentIndex, doc?.id]);
+  }, [safePageIndex, doc.id]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' && currentIndex > 0) {
-        onChangeIndex(currentIndex - 1);
-      } else if (e.key === 'ArrowRight' && currentIndex < documents.length - 1) {
-        onChangeIndex(currentIndex + 1);
+      if (e.key === 'ArrowLeft' && safePageIndex > 0) {
+        setPageIndex(safePageIndex - 1);
+      } else if (e.key === 'ArrowRight' && safePageIndex < pages.length - 1) {
+        setPageIndex(safePageIndex + 1);
       } else if (e.key === 'Escape') {
         onBack();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [currentIndex, documents.length, onBack, onChangeIndex]);
-
-  if (!doc) {
-    return null;
-  }
+  }, [safePageIndex, pages.length, onBack]);
 
   const activeTags = parseTagsFromComment(doc.userComment);
 
@@ -105,19 +134,43 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     onToast('Étiquettes mises à jour');
   };
 
-  const handleDownloadLocal = async () => {
-    await saveDocumentsLocally([doc]);
-    onToast(`Image enregistrée : ${doc.fileName}`);
+  const handleDownloadImages = async () => {
+    const targetImageFormat =
+      settings.exportFormat === 'png' || settings.exportFormat === 'jpeg'
+        ? settings.exportFormat
+        : undefined;
+    const { exportedCount, cancelled } = await saveDocumentsLocally(
+      [doc],
+      targetImageFormat
+    );
+    const fmtLabel = targetImageFormat
+      ? ` (${targetImageFormat.toUpperCase()})`
+      : '';
+    if (exportedCount > 0) {
+      onToast(
+        exportedCount > 1
+          ? `${exportedCount} pages exportées${fmtLabel}`
+          : `Image exportée${fmtLabel}`
+      );
+    } else if (cancelled) {
+      onToast('Export annulé');
+    }
   };
 
   const handleExportPdf = async () => {
     if (isExportingPdf) return;
     setIsExportingPdf(true);
     try {
-      const pdfName = await mergeImagesToPdf([doc]);
-      if (pdfName) {
-        onToast(`PDF enregistré localement : ${pdfName}`);
+      const res = await exportDocumentAsPdf(doc);
+      if (res.status === 'cancelled') {
+        onToast('Export annulé');
+        return;
       }
+      onToast(
+        pages.length > 1
+          ? `PDF (${pages.length} pages) exporté : ${res.fileName}`
+          : `PDF exporté : ${res.fileName}`
+      );
     } catch {
       onToast("Échec de l'export PDF local");
     } finally {
@@ -125,7 +178,40 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     }
   };
 
-  const handleConfirmDelete = async () => {
+  const handleDeleteCurrentPageOnly = async () => {
+    setShowDeleteConfirm(false);
+    if (pages.length <= 1) {
+      await onDeleteDocument(doc.id);
+      onToast('Document supprimé');
+      return;
+    }
+    const nextPages = pages.filter((_, idx) => idx !== safePageIndex);
+    const firstPage = nextPages[0];
+    const nextPdfDataUrl =
+      doc.format === 'pdf' || doc.pdfDataUrl
+        ? await buildPdfDataUrlFromPages(nextPages, doc.fileName)
+        : undefined;
+
+    const updatedDoc: ScannedDoc = {
+      ...doc,
+      pages: nextPages,
+      totalPages: nextPages.length,
+      pdfDataUrl: nextPdfDataUrl,
+      dataUrl: firstPage.dataUrl,
+      originalDataUrl: firstPage.originalDataUrl,
+      sourceQuad: firstPage.sourceQuad,
+      thumbnailUrl: firstPage.thumbnailUrl,
+      width: firstPage.width,
+      height: firstPage.height,
+      colorMode: firstPage.colorMode,
+      filterMode: firstPage.filterMode,
+    };
+    await onUpdateDocument(updatedDoc);
+    setPageIndex(Math.min(safePageIndex, nextPages.length - 1));
+    onToast('Page supprimée du document');
+  };
+
+  const handleConfirmDeleteDocument = async () => {
     setShowDeleteConfirm(false);
     await onDeleteDocument(doc.id);
     onToast('Document supprimé');
@@ -174,10 +260,10 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
       const dx = e.clientX - swipeStartRef.current.x;
       const dy = e.clientY - swipeStartRef.current.y;
       if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        if (dx < 0 && currentIndex < documents.length - 1) {
-          onChangeIndex(currentIndex + 1);
-        } else if (dx > 0 && currentIndex > 0) {
-          onChangeIndex(currentIndex - 1);
+        if (dx < 0 && safePageIndex < pages.length - 1) {
+          setPageIndex(safePageIndex + 1);
+        } else if (dx > 0 && safePageIndex > 0) {
+          setPageIndex(safePageIndex - 1);
         }
       }
       swipeStartRef.current = null;
@@ -193,6 +279,8 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     }
   };
 
+  const preferPdf = doc.format === 'pdf' || settings.exportFormat === 'pdf';
+
   return (
     <div className="h-dvh bg-zinc-950 text-white flex flex-col overflow-hidden">
       {/* Compact Dark Top Bar */}
@@ -202,7 +290,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
             <button
               type="button"
               onClick={onBack}
-              aria-label="Retour à la galerie"
+              aria-label="Retour au dossier de l'app"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -211,8 +299,13 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
               <h1 className="text-sm font-medium font-mono text-white truncate">
                 {doc.fileName}
               </h1>
-              <div className="text-[11px] text-zinc-400 tabular-nums">
-                Page {currentIndex + 1} / {documents.length}
+              <div className="text-[11px] text-zinc-400 tabular-nums truncate">
+                Page {safePageIndex + 1} / {pages.length}
+                {' · '}
+                {doc.format.toUpperCase()}
+                {' · '}
+                {currentPage.colorMode ? 'Couleur' : 'N&B'}
+                {currentPage.filterMode ? ' · Filtre' : ''}
                 {activeTags.length > 0 && ' · Étiqueté'}
               </div>
             </div>
@@ -241,7 +334,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
         </div>
       </header>
 
-      {/* Main Image Viewing Canvas */}
+      {/* Main Image Viewing Canvas (scoped strictly to this document's pages) */}
       <div
         className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden touch-none"
         onWheel={handleWheel}
@@ -252,8 +345,8 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
         onDoubleClick={toggleDoubleClickZoom}
       >
         <img
-          src={doc.dataUrl}
-          alt={doc.fileName}
+          src={currentPage.dataUrl}
+          alt={`${doc.fileName} - Page ${safePageIndex + 1}`}
           referrerPolicy="no-referrer"
           draggable={false}
           className="max-h-full max-w-full object-contain select-none transition-transform duration-100"
@@ -320,22 +413,22 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
           )}
         </div>
 
-        {currentIndex > 0 && (
+        {safePageIndex > 0 && (
           <button
             type="button"
-            onClick={() => onChangeIndex(currentIndex - 1)}
-            aria-label="Document précédent"
+            onClick={() => setPageIndex(safePageIndex - 1)}
+            aria-label="Page précédente"
             className="absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-zinc-950/75 text-white hover:bg-zinc-900 border border-white/15 flex items-center justify-center shadow-lg transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         )}
 
-        {currentIndex < documents.length - 1 && (
+        {safePageIndex < pages.length - 1 && (
           <button
             type="button"
-            onClick={() => onChangeIndex(currentIndex + 1)}
-            aria-label="Document suivant"
+            onClick={() => setPageIndex(safePageIndex + 1)}
+            aria-label="Page suivante"
             className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] rounded-full bg-zinc-950/75 text-white hover:bg-zinc-900 border border-white/15 flex items-center justify-center shadow-lg transition-colors cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
@@ -345,47 +438,159 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
 
       {/* Bottom Thumb Action Bar */}
       <footer className="shrink-0 bg-zinc-950 border-t border-white/10 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-2xl mx-auto px-3 sm:px-6 pt-2.5 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            disabled={isExportingPdf}
-            className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <FileText className="w-4 h-4" />
-            <span>Exporter PDF</span>
-          </button>
+        <div className="max-w-2xl mx-auto px-3 sm:px-6 pt-2 space-y-2">
+          {/* Edit Page Row: Recadrer, Filtres, Rescanner */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => onEditPage(safePageIndex, 'crop')}
+              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Crop className="w-3.5 h-3.5 text-[#00E676]" />
+              <span>Recadrer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onEditPage(safePageIndex, 'filter')}
+              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#00E676]" />
+              <span>Filtres</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRescanPage(safePageIndex)}
+              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#00E676]" />
+              <span>Rescanner</span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={handleDownloadLocal}
-            className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[#00E676]" />
-            <span>Sauver</span>
-          </button>
+          {/* Primary Export & Delete Row (Strictly THIS document) */}
+          <div className="flex items-center gap-2">
+            {preferPdf ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={isExportingPdf}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span className="tabular-nums">
+                    {pages.length > 1
+                      ? `Exporter PDF (${pages.length} p.)`
+                      : 'Exporter PDF'}
+                  </span>
+                </button>
 
-          <button
-            type="button"
-            onClick={() => setShowDeleteConfirm(true)}
-            aria-label="Supprimer ce document"
-            className="min-h-[48px] px-3.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 border border-red-500/30 text-red-200 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span className="hidden sm:inline">Supprimer</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadImages}
+                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#00E676]" />
+                  <span>Image</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadImages}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Exporter {settings.exportFormat.toUpperCase()}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={isExportingPdf}
+                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-[#00E676]" />
+                  <span>PDF</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              aria-label="Supprimer"
+              className="min-h-[48px] px-3.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 border border-red-500/30 text-red-200 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Supprimer</span>
+            </button>
+          </div>
         </div>
       </footer>
 
-      {showDeleteConfirm && (
+      {showDeleteConfirm && pages.length === 1 && (
         <ConfirmDialog
           title="Supprimer ce document"
           message={`Supprimer définitivement ${doc.fileName} de cet appareil ?`}
           confirmLabel="Supprimer"
           cancelLabel="Annuler"
-          onConfirm={handleConfirmDelete}
+          onConfirm={handleConfirmDeleteDocument}
           onCancel={() => setShowDeleteConfirm(false)}
         />
+      )}
+
+      {showDeleteConfirm && pages.length > 1 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowDeleteConfirm(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white text-slate-900 p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Supprimer du document
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Ce document contient {pages.length} pages. Que souhaitez-vous supprimer ?
+              </p>
+            </div>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={handleDeleteCurrentPageOnly}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <span>Uniquement cette page</span>
+                <span className="font-mono tabular-nums">
+                  Page {safePageIndex + 1}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteDocument}
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <span>Tout le document ({pages.length} pages)</span>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="min-h-[44px] px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showTagEditor && (

@@ -9,16 +9,18 @@ import {
   X,
   Camera,
   Check,
+  Layers,
 } from 'lucide-react';
-import { ScannedDoc } from '../types/scanner';
-import { mergeImagesToPdf } from '../utils/pdfHelper';
+import { AppSettings, ScannedDoc } from '../types/scanner';
+import { exportDocumentAsPdf } from '../utils/pdfHelper';
 import { saveDocumentsLocally } from '../utils/shareHelper';
 import { ConfirmDialog } from './Dialogs';
 
 interface GalleryViewProps {
   documents: ScannedDoc[];
+  settings: AppSettings;
   onBackToScanner: () => void;
-  onOpenDocument: (index: number) => void;
+  onOpenDocument: (docId: string) => void;
   onDeleteDocuments: (ids: string[]) => Promise<void>;
   onClearAllDocuments: () => Promise<void>;
   onOpenAbout: () => void;
@@ -27,6 +29,7 @@ interface GalleryViewProps {
 
 export const GalleryView: React.FC<GalleryViewProps> = ({
   documents,
+  settings,
   onBackToScanner,
   onOpenDocument,
   onDeleteDocuments,
@@ -44,7 +47,6 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const ignoreNextClickRef = useRef(false);
 
   const selectedDocs = documents.filter((d) => selectedIds.has(d.id));
-  const targetDocs = selectionMode && selectedDocs.length > 0 ? selectedDocs : documents;
 
   const toggleSelected = (id: string) => {
     setSelectedIds((prev) => {
@@ -104,7 +106,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     }
   };
 
-  const handleItemClick = (id: string, index: number) => {
+  const handleItemClick = (id: string) => {
     if (ignoreNextClickRef.current) {
       ignoreNextClickRef.current = false;
       return;
@@ -112,40 +114,71 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     if (selectionMode) {
       toggleSelected(id);
     } else {
-      onOpenDocument(index);
+      onOpenDocument(id);
     }
   };
 
-  const handlePdfExport = async () => {
-    if (targetDocs.length === 0) {
-      onToast('Aucun document sélectionné.');
+  const handleExportSelectedPdf = async () => {
+    if (selectedDocs.length === 0) {
+      setSelectionMode(true);
+      onToast('Sélectionnez le document à exporter en PDF');
       return;
     }
     if (isExportingPdf) return;
     setIsExportingPdf(true);
     try {
-      const fileName = await mergeImagesToPdf(targetDocs);
-      if (fileName) {
-        onToast(`PDF enregistré localement : ${fileName}`);
+      const exportedNames: string[] = [];
+      let cancelled = false;
+      for (const d of selectedDocs) {
+        const res = await exportDocumentAsPdf(d);
+        if (res.status === 'cancelled') {
+          cancelled = true;
+          break;
+        }
+        exportedNames.push(res.fileName);
+      }
+      if (exportedNames.length > 0) {
+        onToast(
+          exportedNames.length === 1
+            ? `PDF exporté : ${exportedNames[0]}`
+            : `${exportedNames.length} documents PDF exportés`
+        );
+      } else if (cancelled) {
+        onToast('Export annulé');
       }
     } catch {
-      onToast('Échec de la création du PDF local.');
+      onToast("Échec de l'export PDF local.");
     } finally {
       setIsExportingPdf(false);
     }
   };
 
-  const handleSaveLocally = async () => {
-    if (targetDocs.length === 0) {
-      onToast('Aucun document sélectionné.');
+  const handleExportSelectedImages = async () => {
+    if (selectedDocs.length === 0) {
+      setSelectionMode(true);
+      onToast('Sélectionnez le document à exporter');
       return;
     }
-    await saveDocumentsLocally(targetDocs);
-    onToast(
-      targetDocs.length === 1
-        ? `Image enregistrée : ${targetDocs[0].fileName}`
-        : `${targetDocs.length} images enregistrées localement`
+    const targetImageFormat =
+      settings.exportFormat === 'png' || settings.exportFormat === 'jpeg'
+        ? settings.exportFormat
+        : undefined;
+    const { exportedCount, cancelled } = await saveDocumentsLocally(
+      selectedDocs,
+      targetImageFormat
     );
+    const fmtLabel = targetImageFormat
+      ? ` (${targetImageFormat.toUpperCase()})`
+      : '';
+    if (exportedCount > 0) {
+      onToast(
+        exportedCount === 1
+          ? `Image exportée${fmtLabel}`
+          : `${exportedCount} images exportées${fmtLabel}`
+      );
+    } else if (cancelled) {
+      onToast('Export annulé');
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -154,7 +187,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     await onDeleteDocuments(ids);
     clearSelection();
     onToast(
-      ids.length === 1 ? '1 document supprimé' : `${ids.length} documents supprimés`
+      ids.length === 1
+        ? '1 document supprimé'
+        : `${ids.length} documents supprimés`
     );
   };
 
@@ -171,7 +206,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <button
               type="button"
               onClick={selectionMode ? clearSelection : onBackToScanner}
-              aria-label={selectionMode ? 'Quitter la sélection' : 'Retour au scanner'}
+              aria-label={
+                selectionMode ? 'Quitter la sélection' : 'Retour au scanner'
+              }
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
             >
               {selectionMode ? (
@@ -183,7 +220,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 truncate tabular-nums">
               {selectionMode
                 ? `${selectedIds.size} sélectionné${selectedIds.size > 1 ? 's' : ''}`
-                : 'Documents scannés'}
+                : "Dossier de l'app"}
             </h1>
           </div>
 
@@ -202,7 +239,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             {selectionMode && documents.length > 0 && (
               <button
                 type="button"
-                onClick={selectedIds.size === documents.length ? clearSelection : selectAll}
+                onClick={
+                  selectedIds.size === documents.length
+                    ? clearSelection
+                    : selectAll
+                }
                 className="min-h-[44px] px-3 flex items-center rounded-xl text-[#009640] hover:bg-emerald-50 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 {selectedIds.size === documents.length ? 'Aucun' : 'Tout'}
@@ -222,7 +263,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         </div>
       </header>
 
-      {/* Gallery Grid */}
+      {/* Gallery Grid (1 Card = 1 Document, single or multi-page PDF) */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 pb-28">
         {documents.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
@@ -230,11 +271,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               <Camera className="w-8 h-8" />
             </div>
             <h2 className="text-lg font-semibold text-slate-900">
-              Aucun document enregistré
+              Dossier de l&apos;app vide
             </h2>
             <p className="mt-1.5 text-sm text-slate-500 max-w-sm leading-relaxed">
-              Numérisez une carte d&apos;identité, un reçu ou une note. Tout reste
-              strictement sur votre appareil.
+              Vos documents restent isolés dans le dossier privé de
+              l&apos;application (jamais dans la galerie de l&apos;appareil ni
+              sur le cloud).
             </p>
             <button
               type="button"
@@ -246,15 +288,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {documents.map((doc, index) => {
+            {documents.map((doc) => {
               const isSelected = selectedIds.has(doc.id);
+              const pageCount = doc.pages?.length || 1;
               return (
                 <button
                   key={doc.id}
                   type="button"
                   onPointerDown={() => handlePointerDown(doc.id)}
                   onPointerEnter={() => handlePointerEnter(doc.id)}
-                  onClick={() => handleItemClick(doc.id, index)}
+                  onClick={() => handleItemClick(doc.id)}
                   className={`group relative rounded-2xl overflow-hidden bg-white border text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E676] cursor-pointer ${
                     isSelected
                       ? 'border-[#00C853] ring-2 ring-[#00C853]'
@@ -270,9 +313,26 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
                     />
 
-                    {isSelected && (
-                      <div className="absolute inset-0 bg-[#00C853]/20 flex items-start justify-end p-2.5">
-                        <span className="w-7 h-7 rounded-full bg-[#00C853] text-white flex items-center justify-center shadow">
+                    {pageCount > 1 && (
+                      <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-zinc-950/85 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums">
+                        <Layers className="w-3 h-3 text-[#00E676]" />
+                        <span>{pageCount} pages</span>
+                      </div>
+                    )}
+
+                    {selectionMode && (
+                      <div
+                        className={`absolute inset-0 flex items-start justify-end p-2.5 ${
+                          isSelected ? 'bg-[#00C853]/20' : ''
+                        }`}
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shadow ${
+                            isSelected
+                              ? 'bg-[#00C853] text-white'
+                              : 'bg-white/90 border border-slate-300 text-transparent'
+                          }`}
+                        >
                           <Check className="w-4 h-4" />
                         </span>
                       </div>
@@ -285,9 +345,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       {doc.fileName}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5 tabular-nums">
-                      <span>{doc.colorMode ? 'Couleur' : 'N&B'}</span>
-                      <span aria-hidden="true">·</span>
                       <span>{doc.format.toUpperCase()}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {pageCount > 1 ? `${pageCount} p.` : doc.colorMode ? 'Couleur' : 'N&B'}
+                      </span>
                     </div>
                   </div>
                 </button>
@@ -297,52 +359,93 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         )}
       </main>
 
-      {/* Thumb-Zone Bottom Action Bar */}
+      {/* Thumb-Zone Bottom Action Bar — exports ONLY selected documents */}
       {documents.length > 0 && (
         <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="max-w-4xl mx-auto px-3 sm:px-6 pt-2.5 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePdfExport}
-              disabled={isExportingPdf || (selectionMode && selectedDocs.length === 0)}
-              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-45 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <FileText className="w-4 h-4" />
-              <span>
-                {selectionMode && selectedDocs.length > 0
-                  ? `PDF (${selectedDocs.length})`
-                  : 'Tout exporter PDF'}
-              </span>
-            </button>
+            {selectedDocs.length === 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectionMode(true);
+                    onToast('Sélectionnez un document à exporter');
+                  }}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <CheckSquare className="w-4 h-4 text-[#009640]" />
+                  <span>Sélectionner pour exporter</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleSaveLocally}
-              disabled={selectionMode && selectedDocs.length === 0}
-              className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-[#009640]" />
-              <span className="hidden sm:inline">Sauver image</span>
-            </button>
-
-            {selectionMode && selectedDocs.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Supprimer</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowClearAllConfirm(true)}
+                  className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Tout supprimer</span>
+                </button>
+              </>
             ) : (
-              <button
-                type="button"
-                onClick={() => setShowClearAllConfirm(true)}
-                className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Tout supprimer</span>
-              </button>
+              <>
+                {settings.exportFormat === 'pdf' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportSelectedPdf}
+                      disabled={isExportingPdf}
+                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-45 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span className="tabular-nums">
+                        Exporter PDF ({selectedDocs.length})
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportSelectedImages}
+                      className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 text-[#009640]" />
+                      <span className="hidden sm:inline">Image</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportSelectedImages}
+                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span className="tabular-nums">
+                        Exporter {settings.exportFormat.toUpperCase()} (
+                        {selectedDocs.length})
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportSelectedPdf}
+                      disabled={isExportingPdf}
+                      className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4 text-[#009640]" />
+                      <span>PDF</span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="min-h-[48px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Supprimer</span>
+                </button>
+              </>
             )}
           </div>
         </footer>

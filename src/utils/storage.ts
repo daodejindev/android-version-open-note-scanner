@@ -1,4 +1,16 @@
-import { AppSettings, ScannedDoc, STANDARD_TAG_IDS, StandardTagId } from '../types/scanner';
+import {
+  AppSettings,
+  ExportFormat,
+  ScannedDoc,
+  ScannedPage,
+  STANDARD_TAG_IDS,
+  StandardTagId,
+} from '../types/scanner';
+import {
+  clearAppFolderFiles,
+  removeDocumentFromAppFolder,
+  syncDocumentToAppFolder,
+} from './localFileSaver';
 
 const DB_NAME = 'OpenNoteScannerDB';
 const DB_VERSION = 1;
@@ -10,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   documentPageFormat: '0',
   customPageFormatWidth: 0,
   customPageFormatHeight: 0,
+  exportFormat: 'pdf',
   savePng: false,
   bugRotate: false,
   storageFolder: 'OpenNoteScanner',
@@ -30,9 +43,17 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, tags: { ...DEFAULT_SETTINGS.tags } };
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const exportFormat =
+      parsed.exportFormat === 'pdf' ||
+      parsed.exportFormat === 'jpeg' ||
+      parsed.exportFormat === 'png'
+        ? parsed.exportFormat
+        : 'pdf';
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      exportFormat,
+      savePng: exportFormat === 'png',
       tags: {
         ...DEFAULT_SETTINGS.tags,
         ...(parsed.tags ?? {}),
@@ -66,6 +87,29 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
+function normalizeDocument(raw: ScannedDoc): ScannedDoc {
+  if (Array.isArray(raw.pages) && raw.pages.length > 0) {
+    return raw;
+  }
+  const fallbackPage: ScannedPage = {
+    id: raw.id,
+    format: raw.format === 'png' ? 'png' : 'jpg',
+    dataUrl: raw.dataUrl,
+    originalDataUrl: raw.originalDataUrl,
+    sourceQuad: raw.sourceQuad,
+    thumbnailUrl: raw.thumbnailUrl,
+    width: raw.width,
+    height: raw.height,
+    colorMode: raw.colorMode,
+    filterMode: raw.filterMode,
+    qrCode: raw.qrCode,
+  };
+  return {
+    ...raw,
+    pages: [fallbackPage],
+  };
+}
+
 export async function getAllDocuments(): Promise<ScannedDoc[]> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -73,9 +117,10 @@ export async function getAllDocuments(): Promise<ScannedDoc[]> {
     const store = tx.objectStore(STORE_NAME);
     const req = store.getAll();
     req.onsuccess = () => {
-      const items = (req.result as ScannedDoc[]) ?? [];
-      // Sort newest / filename descending matching Utils.filePaths
-      items.sort((a, b) => b.fileName.localeCompare(a.fileName));
+      const items = ((req.result as ScannedDoc[]) ?? []).map(normalizeDocument);
+      items.sort(
+        (a, b) => b.createdAt - a.createdAt || b.fileName.localeCompare(a.fileName)
+      );
       resolve(items);
     };
     req.onerror = () => reject(req.error);
@@ -84,19 +129,23 @@ export async function getAllDocuments(): Promise<ScannedDoc[]> {
 
 export async function putDocument(doc: ScannedDoc): Promise<void> {
   const db = await openDB();
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     const req = store.put(doc);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
+  syncDocumentToAppFolder(doc);
 }
 
 export async function deleteDocuments(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
+  const existing = await getAllDocuments();
+  const toRemove = existing.filter((d) => ids.includes(d.id));
+
   const db = await openDB();
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     for (const id of ids) {
@@ -105,28 +154,50 @@ export async function deleteDocuments(ids: string[]): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+
+  for (const doc of toRemove) {
+    removeDocumentFromAppFolder(doc);
+  }
 }
 
-export async function clearAllDocuments(): Promise<void> {
+export async function clearAllDocuments(
+  folderName: string = 'OpenNoteScanner'
+): Promise<void> {
   const db = await openDB();
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  clearAppFolderFiles(folderName);
 }
 
-export function createFileName(scanTopic: string | null | undefined, savePng: boolean): string {
-  const now = new Date();
+export function createFileName(
+  scanTopic: string | null | undefined,
+  formatOrSavePng: ExportFormat | boolean,
+  pageNumber?: number,
+  date: Date = new Date()
+): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp =
-    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
-    `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const suffix = savePng ? '.png' : '.jpg';
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const suffix =
+    typeof formatOrSavePng === 'boolean'
+      ? formatOrSavePng
+        ? '.png'
+        : '.jpg'
+      : formatOrSavePng === 'pdf'
+        ? '.pdf'
+        : formatOrSavePng === 'png'
+          ? '.png'
+          : '.jpg';
   const topicPrefix = scanTopic && scanTopic.trim() ? `${scanTopic.trim()}-` : '';
-  return `${topicPrefix}DOC-${stamp}${suffix}`;
+  const pageSuffix =
+    pageNumber && pageNumber > 0 ? `-P${String(pageNumber).padStart(2, '0')}` : '';
+  return `${topicPrefix}DOC-${stamp}${pageSuffix}${suffix}`;
 }
 
 export function buildUserCommentWithTags(

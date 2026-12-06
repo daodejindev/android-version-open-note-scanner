@@ -9,6 +9,7 @@ import {
 import {
   AppSettings,
   DocumentPageFormat,
+  ExportFormat,
   STANDARD_TAG_IDS,
   StandardTagId,
 } from '../types/scanner';
@@ -32,6 +33,28 @@ const PAGE_FORMAT_OPTIONS: { value: DocumentPageFormat; label: string }[] = [
   { value: '1.5455', label: 'US Half Letter (Rocketbook)' },
   { value: '1.2941', label: 'US Letter' },
   { value: '0.0001', label: 'Personnalisé' },
+];
+
+const EXPORT_FORMAT_OPTIONS: {
+  value: ExportFormat;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: 'pdf',
+    label: 'PDF',
+    hint: 'Document PDF local (mono ou multi-pages / recto-verso)',
+  },
+  {
+    value: 'jpeg',
+    label: 'JPEG',
+    hint: 'Image compressée légère, compatible avec les étiquettes',
+  },
+  {
+    value: 'png',
+    label: 'PNG',
+    hint: 'Image sans perte, qualité maximale',
+  },
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -125,11 +148,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="px-5 py-4 flex items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-slate-900">
-                  Stockage local sur l&apos;appareil
+                  Dossier privé de l&apos;application
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
                   {documentCount}{' '}
-                  {documentCount <= 1 ? 'document enregistré' : 'documents enregistrés'}
+                  {documentCount <= 1 ? 'document isolé' : 'documents isolés'} (hors galerie)
                 </div>
               </div>
               <button
@@ -269,22 +292,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
 
-            <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
+            <div className="px-5 py-4 space-y-3">
               <div>
                 <div className="text-sm font-medium text-slate-900">
-                  Enregistrer en PNG sans perte
+                  Format d&apos;enregistrement par défaut
                 </div>
-                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                  Qualité maximale sans compression JPEG (étiquettes désactivées).
-                </div>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  {
+                    EXPORT_FORMAT_OPTIONS.find(
+                      (o) => o.value === settings.exportFormat
+                    )?.hint
+                  }
+                </p>
               </div>
-              <input
-                type="checkbox"
-                checked={settings.savePng}
-                onChange={(e) => updateField('savePng', e.target.checked)}
-                className="h-5 w-5 accent-[#00C853] rounded cursor-pointer shrink-0"
-              />
-            </label>
+              <div
+                role="radiogroup"
+                aria-label="Format d'enregistrement par défaut"
+                className="grid grid-cols-3 gap-2"
+              >
+                {EXPORT_FORMAT_OPTIONS.map((opt) => {
+                  const active = settings.exportFormat === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() =>
+                        onUpdate({
+                          ...settings,
+                          exportFormat: opt.value,
+                          savePng: opt.value === 'png',
+                        })
+                      }
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-[#00E676]/15 border-[#00C853] text-[#007F35]'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                      {opt.value === 'pdf' ? ' (défaut)' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
               <div>
@@ -309,10 +362,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   htmlFor="storage-folder"
                   className="text-sm font-medium text-slate-900 block"
                 >
-                  Dossier local
+                  Dossier privé de l&apos;app
                 </label>
                 <span className="text-xs text-slate-500">
-                  Nom du groupe de classement sur l&apos;appareil
+                  Sous-dossier interne isolé (jamais indexé par la galerie)
                 </span>
               </div>
               <input

@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "cap:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run cap:sync && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run cap:sync && node -e \"require('child_process').execFileSync(process.platform==='win32'?'gradlew.bat':'./gradlew',['assembleDebug'],{cwd:'android',stdio:'inherit',shell:process.platform==='win32'})\"",
+    "android:release": "npm run cap:sync && node -e \"require('child_process').execFileSync(process.platform==='win32'?'gradlew.bat':'./gradlew',['assembleRelease'],{cwd:'android',stdio:'inherit',shell:process.platform==='win32'})\""
   },
   "dependencies": {
     "@capacitor/android": "^9.1.0",

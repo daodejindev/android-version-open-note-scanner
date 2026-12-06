@@ -221,7 +221,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
             <li>OpenCV (WebAssembly) local : détection Canny et redressement 4 points</li>
             <li>Seuillage adaptatif et amélioration du contraste sur l&apos;appareil</li>
             <li>Détection QR locale (jsQR) et assemblage PDF local (pdf-lib)</li>
-            <li>Stockage local sur l&apos;appareil sans SDK tiers ni sauvegarde cloud</li>
+            <li>Stockage dans le dossier privé de l&apos;app (hors galerie, sans SDK tiers ni cloud)</li>
           </ul>
         </section>
       </div>
@@ -272,15 +272,16 @@ export const PrivacyPolicyDialog: React.FC<{ onClose: () => void }> = ({
           politique CSP stricte interdit toute connexion sortante ou télémétrie.
         </p>
         <p>
-          <strong>Traitement OpenCV sur l&apos;appareil :</strong> Vos photos,
-          cartes d&apos;identité, recadrages, filtres et exports PDF restent
-          exclusivement dans la mémoire locale de votre téléphone.
+          <strong>Dossier privé isolé (hors galerie) :</strong> Les documents
+          scannés sont enregistrés dans le dossier interne privé de
+          l&apos;application (avec fichier <code>.nomedia</code>), sans jamais
+          passer par la galerie ou le MediaStore de l&apos;appareil.
         </p>
         <p>
-          <strong>Aucune sauvegarde cloud :</strong> La sauvegarde automatique
-          Android (<code>allowBackup</code>) et les règles d&apos;extraction sont
-          désactivées, et vous pouvez effacer tous les scans en un clic depuis la
-          galerie ou les paramètres.
+          <strong>Aucune sauvegarde cloud ni transfert :</strong> La sauvegarde
+          automatique Android (<code>allowBackup</code>) et les règles
+          d&apos;extraction sont désactivées, et vous pouvez effacer tous les
+          scans en un clic depuis le dossier de l&apos;app ou les paramètres.
         </p>
       </div>
       <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">

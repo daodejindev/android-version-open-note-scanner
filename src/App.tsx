@@ -10,9 +10,10 @@ import {
   saveSettings,
 } from './utils/storage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import { ScannerView } from './components/ScannerView';
+import { RescanTarget, ScannerView } from './components/ScannerView';
 import { GalleryView } from './components/GalleryView';
 import { FullScreenViewer } from './components/FullScreenViewer';
+import { PageEditInitialTool, PageEditView } from './components/PageEditView';
 import { SettingsView } from './components/SettingsView';
 import {
   AboutDialog,
@@ -23,7 +24,13 @@ export function App() {
   const [screen, setScreen] = useState<AppScreen>('scanner');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [documents, setDocuments] = useState<ScannedDoc[]>([]);
-  const [viewerIndex, setViewerIndex] = useState(0);
+  const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [editingPage, setEditingPage] = useState<{
+    doc: ScannedDoc;
+    pageIndex: number;
+    initialTool: PageEditInitialTool;
+  } | null>(null);
+  const [rescanTarget, setRescanTarget] = useState<RescanTarget | null>(null);
 
   const [showAbout, setShowAbout] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
@@ -43,6 +50,7 @@ export function App() {
   const refreshDocuments = useCallback(async () => {
     const docs = await getAllDocuments();
     setDocuments(docs);
+    return docs;
   }, []);
 
   useEffect(() => {
@@ -62,6 +70,7 @@ export function App() {
   const handleUpdateDocument = async (doc: ScannedDoc) => {
     await putDocument(doc);
     await refreshDocuments();
+    setActiveDocId(doc.id);
   };
 
   const handleDeleteDocuments = async (ids: string[]) => {
@@ -70,29 +79,46 @@ export function App() {
   };
 
   const handleClearAllDocuments = async () => {
-    await clearAllDocuments();
+    await clearAllDocuments(settings.storageFolder);
     setDocuments([]);
-    showToast('Tous les scans locaux ont été supprimés');
+    setActiveDocId(null);
+    showToast("Tous les documents du dossier de l'app ont été supprimés");
   };
 
   const handleDeleteSingleFromViewer = async (id: string) => {
     await deleteDocuments([id]);
-    const updated = await getAllDocuments();
-    setDocuments(updated);
-    if (updated.length === 0) {
-      setScreen('gallery');
-    } else if (viewerIndex >= updated.length) {
-      setViewerIndex(updated.length - 1);
-    }
+    await refreshDocuments();
+    setActiveDocId(null);
+    setScreen('gallery');
   };
+
+  const activeDoc =
+    activeDocId !== null
+      ? documents.find((d) => d.id === activeDocId) ?? null
+      : null;
 
   return (
     <div className="min-h-dvh">
       {screen === 'scanner' && (
         <ScannerView
+          key={
+            rescanTarget
+              ? `rescan-${rescanTarget.doc.id}-${rescanTarget.pageIndex}`
+              : 'scanner-main'
+          }
           settings={settings}
           documentCount={documents.length}
+          rescanTarget={rescanTarget}
           onSaveDocument={handleSaveDocument}
+          onReplaceRescannedDoc={async (updatedDoc) => {
+            await handleUpdateDocument(updatedDoc);
+            setRescanTarget(null);
+            setScreen('viewer');
+          }}
+          onCancelRescan={() => {
+            setRescanTarget(null);
+            setScreen('viewer');
+          }}
           onOpenGallery={() => setScreen('gallery')}
           onOpenSettings={() => setScreen('settings')}
           onToast={showToast}
@@ -102,9 +128,13 @@ export function App() {
       {screen === 'gallery' && (
         <GalleryView
           documents={documents}
-          onBackToScanner={() => setScreen('scanner')}
-          onOpenDocument={(index) => {
-            setViewerIndex(index);
+          settings={settings}
+          onBackToScanner={() => {
+            setRescanTarget(null);
+            setScreen('scanner');
+          }}
+          onOpenDocument={(docId) => {
+            setActiveDocId(docId);
             setScreen('viewer');
           }}
           onDeleteDocuments={handleDeleteDocuments}
@@ -114,16 +144,53 @@ export function App() {
         />
       )}
 
-      {screen === 'viewer' && (
+      {screen === 'viewer' && activeDoc && (
         <FullScreenViewer
-          documents={documents}
-          currentIndex={viewerIndex}
+          doc={activeDoc}
           settings={settings}
-          onChangeIndex={setViewerIndex}
-          onBack={() => setScreen('gallery')}
+          onBack={() => {
+            setActiveDocId(null);
+            setScreen('gallery');
+          }}
+          onEditPage={(pageIndex, initialTool) => {
+            setEditingPage({ doc: activeDoc, pageIndex, initialTool });
+            setScreen('edit');
+          }}
+          onRescanPage={(pageIndex) => {
+            setRescanTarget({ doc: activeDoc, pageIndex });
+            setScreen('scanner');
+          }}
           onDeleteDocument={handleDeleteSingleFromViewer}
           onUpdateDocument={handleUpdateDocument}
           onOpenAbout={() => setShowAbout(true)}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'edit' && editingPage && (
+        <PageEditView
+          doc={editingPage.doc}
+          pageIndex={editingPage.pageIndex}
+          settings={settings}
+          initialTool={editingPage.initialTool}
+          onSave={async (updatedDoc) => {
+            await handleUpdateDocument(updatedDoc);
+            setEditingPage(null);
+            setScreen('viewer');
+          }}
+          onRescan={() => {
+            const target = {
+              doc: editingPage.doc,
+              pageIndex: editingPage.pageIndex,
+            };
+            setEditingPage(null);
+            setRescanTarget(target);
+            setScreen('scanner');
+          }}
+          onCancel={() => {
+            setEditingPage(null);
+            setScreen('viewer');
+          }}
           onToast={showToast}
         />
       )}

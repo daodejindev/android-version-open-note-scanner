@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Image as ImageIcon,
+  Folder,
   Palette,
   SlidersHorizontal,
   Zap,
@@ -14,8 +14,11 @@ import {
   ShieldCheck,
   Maximize2,
   X,
+  Plus,
+  FileText,
+  ArrowLeft,
 } from 'lucide-react';
-import { AppSettings, Quad, ScannedDoc } from '../types/scanner';
+import { AppSettings, Quad, ScannedDoc, ScannedPage } from '../types/scanner';
 import {
   getDocumentArea,
   getHotArea,
@@ -27,6 +30,7 @@ import {
   processScannedImage,
   recordQRHistory,
 } from '../utils/imageProcessor';
+import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
 import { createFileName } from '../utils/storage';
 import { CornerAngleIcon } from './TagIcons';
@@ -34,10 +38,18 @@ import { ScanTopicDialog } from './Dialogs';
 import sampleNoteImg from '../assets/images/sample_handwritten_note_1796547699795.jpg';
 import sampleReceiptImg from '../assets/images/sample_printed_receipt_1796547699384.jpg';
 
+export interface RescanTarget {
+  doc: ScannedDoc;
+  pageIndex: number;
+}
+
 interface ScannerViewProps {
   settings: AppSettings;
   documentCount: number;
+  rescanTarget?: RescanTarget | null;
   onSaveDocument: (doc: ScannedDoc) => Promise<void>;
+  onReplaceRescannedDoc?: (updated: ScannedDoc) => Promise<void>;
+  onCancelRescan?: () => void;
   onOpenGallery: () => void;
   onOpenSettings: () => void;
   onToast: (message: string) => void;
@@ -52,6 +64,20 @@ interface ViewBoxSize {
   offsetY: number;
 }
 
+interface BatchPage {
+  id: string;
+  dataUrl: string;
+  originalDataUrl: string;
+  sourceQuad: Quad | null;
+  thumbnailUrl: string;
+  width: number;
+  height: number;
+  format: 'jpg' | 'png';
+  colorMode: boolean;
+  filterMode: boolean;
+  qrCode?: string;
+}
+
 function buildFallbackQuad(w: number, h: number): Quad {
   return [
     { x: w * 0.1, y: h * 0.1 },
@@ -64,13 +90,23 @@ function buildFallbackQuad(w: number, h: number): Quad {
 export const ScannerView: React.FC<ScannerViewProps> = ({
   settings,
   documentCount,
+  rescanTarget = null,
   onSaveDocument,
+  onReplaceRescannedDoc,
+  onCancelRescan,
   onOpenGallery,
   onOpenSettings,
   onToast,
 }) => {
-  const [colorMode, setColorMode] = useState(false);
-  const [filterMode, setFilterMode] = useState(true);
+  const rescanExistingPage = rescanTarget
+    ? rescanTarget.doc.pages[rescanTarget.pageIndex] ?? rescanTarget.doc
+    : null;
+  const [colorMode, setColorMode] = useState(
+    rescanExistingPage ? rescanExistingPage.colorMode : true
+  );
+  const [filterMode, setFilterMode] = useState(
+    rescanExistingPage ? rescanExistingPage.filterMode : false
+  );
   const [autoMode, setAutoMode] = useState(false);
   const [flashMode, setFlashMode] = useState(false);
 
@@ -84,11 +120,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [cvReady, setCvReady] = useState(false);
 
-  const [pendingCapture, setPendingCapture] = useState<{
-    canvas: HTMLCanvasElement;
-    quad: Quad | null;
-    qrCode?: string;
-  } | null>(null);
+  const [batchPages, setBatchPages] = useState<BatchPage[]>([]);
+  const [pendingFinalize, setPendingFinalize] = useState<BatchPage[] | null>(
+    null
+  );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -107,6 +142,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   });
 
   const docAspectRatio = resolveDocumentAspectRatio(settings);
+  const saveAsPng = settings.exportFormat === 'png' || settings.savePng;
+  const exportFormatUpper =
+    settings.exportFormat === 'png'
+      ? 'PNG'
+      : settings.exportFormat === 'jpeg'
+        ? 'JPEG'
+        : 'PDF';
 
   useEffect(() => {
     let active = true;
@@ -239,72 +281,154 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   }, [sourceMode, loadedImage, docAspectRatio, cvReady, recomputeViewBox, onToast]);
 
-  const finalizeCapture = useCallback(
+  const processCurrentCanvasToPage = useCallback(
     async (
       srcCanvas: HTMLCanvasElement,
       quad: Quad | null,
-      topic: string | null,
       qrCode?: string
-    ) => {
+    ): Promise<BatchPage> => {
+      const processed = await processScannedImage(srcCanvas, quad, {
+        colorMode,
+        filterMode,
+        bugRotate: settings.bugRotate,
+        savePng: saveAsPng,
+      });
+
+      let sourceCanvasForOriginal = srcCanvas;
+      if (settings.bugRotate) {
+        const rot = document.createElement('canvas');
+        rot.width = srcCanvas.width;
+        rot.height = srcCanvas.height;
+        const rCtx = rot.getContext('2d');
+        if (rCtx) {
+          rCtx.translate(rot.width, rot.height);
+          rCtx.rotate(Math.PI);
+          rCtx.drawImage(srcCanvas, 0, 0);
+          sourceCanvasForOriginal = rot;
+        }
+      }
+      const originalDataUrl = sourceCanvasForOriginal.toDataURL(
+        'image/jpeg',
+        0.92
+      );
+
+      return {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        dataUrl: processed.dataUrl,
+        originalDataUrl,
+        sourceQuad: quad,
+        thumbnailUrl: processed.thumbnailUrl,
+        width: processed.width,
+        height: processed.height,
+        format: saveAsPng ? 'png' : 'jpg',
+        colorMode,
+        filterMode,
+        qrCode,
+      };
+    },
+    [colorMode, filterMode, settings.bugRotate, saveAsPng]
+  );
+
+  const commitAndSaveDocument = useCallback(
+    async (pages: BatchPage[], topic: string | null) => {
+      if (pages.length === 0) return;
       setIsProcessing(true);
       await new Promise((r) => setTimeout(r, 20));
       try {
-        const processed = await processScannedImage(srcCanvas, quad, {
-          colorMode,
-          filterMode,
-          bugRotate: settings.bugRotate,
-          savePng: settings.savePng,
-        });
-
-        const fileName = createFileName(topic, settings.savePng);
         const now = Date.now();
+        const nowDate = new Date(now);
+        const folder = settings.storageFolder || 'OpenNoteScanner';
+        const scannedPages: ScannedPage[] = pages.map((p) => ({
+          id: p.id,
+          format: p.format,
+          dataUrl: p.dataUrl,
+          originalDataUrl: p.originalDataUrl,
+          sourceQuad: p.sourceQuad,
+          thumbnailUrl: p.thumbnailUrl,
+          width: p.width,
+          height: p.height,
+          colorMode: p.colorMode,
+          filterMode: p.filterMode,
+          qrCode: p.qrCode,
+        }));
+
+        const isPdf = settings.exportFormat === 'pdf';
+        const fileName = createFileName(
+          topic,
+          settings.exportFormat,
+          undefined,
+          nowDate
+        );
+        const pdfDataUrl = isPdf
+          ? await buildPdfDataUrlFromPages(scannedPages, fileName)
+          : undefined;
+        const firstPage = scannedPages[0];
+
         const doc: ScannedDoc = {
           id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
           fileName,
-          folder: settings.storageFolder || 'OpenNoteScanner',
-          format: settings.savePng ? 'png' : 'jpg',
-          dataUrl: processed.dataUrl,
-          thumbnailUrl: processed.thumbnailUrl,
-          width: processed.width,
-          height: processed.height,
+          folder,
+          format: isPdf ? 'pdf' : firstPage.format,
+          pdfDataUrl,
+          pages: scannedPages,
+          dataUrl: firstPage.dataUrl,
+          originalDataUrl: firstPage.originalDataUrl,
+          sourceQuad: firstPage.sourceQuad,
+          thumbnailUrl: firstPage.thumbnailUrl,
+          width: firstPage.width,
+          height: firstPage.height,
           createdAt: now,
           scanTopic: topic ?? undefined,
+          totalPages: scannedPages.length,
           tags: [],
           userComment: 'Generated using Open Note Scanner',
-          qrCode,
-          colorMode,
-          filterMode,
+          qrCode: firstPage.qrCode,
+          colorMode: firstPage.colorMode,
+          filterMode: firstPage.filterMode,
         };
 
         await onSaveDocument(doc);
-        setFlyingThumb(processed.thumbnailUrl);
+
+        onToast(
+          isPdf
+            ? scannedPages.length > 1
+              ? `Document PDF (${scannedPages.length} pages) enregistré dans le dossier de l'app`
+              : "Document PDF enregistré dans le dossier de l'app"
+            : scannedPages.length > 1
+              ? `Document (${scannedPages.length} pages) enregistré dans le dossier de l'app`
+              : `Document ${exportFormatUpper} enregistré dans le dossier de l'app`
+        );
+
+        const lastThumb = pages[pages.length - 1].thumbnailUrl;
+        setFlyingThumb(lastThumb);
         setTimeout(() => setFlyingThumb(null), 650);
-        onToast(`Document enregistré localement : ${fileName}`);
+        setBatchPages([]);
+      } catch {
+        onToast("Échec de l'enregistrement du document");
       } finally {
         setIsProcessing(false);
         processorBusyRef.current = false;
       }
     },
     [
-      colorMode,
-      filterMode,
-      settings.bugRotate,
-      settings.savePng,
       settings.storageFolder,
+      settings.exportFormat,
+      exportFormatUpper,
       onSaveDocument,
       onToast,
     ]
   );
 
-  const triggerCaptureFromCanvas = useCallback(
-    (srcCanvas: HTMLCanvasElement, quad: Quad | null, qrCode?: string) => {
+  const startFinalizePages = useCallback(
+    (pages: BatchPage[]) => {
+      if (pages.length === 0) return;
       if (settings.customScanTopic) {
-        setPendingCapture({ canvas: srcCanvas, quad, qrCode });
+        setPendingFinalize(pages);
       } else {
-        finalizeCapture(srcCanvas, quad, null, qrCode);
+        commitAndSaveDocument(pages, null);
       }
     },
-    [settings.customScanTopic, finalizeCapture]
+    [settings.customScanTopic, commitAndSaveDocument]
   );
 
   useEffect(() => {
@@ -318,7 +442,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         video.videoWidth === 0 ||
         processorBusyRef.current ||
         isProcessing ||
-        pendingCapture
+        pendingFinalize
       ) {
         return;
       }
@@ -355,7 +479,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               fullCanvas.width = video.videoWidth;
               fullCanvas.height = video.videoHeight;
               fullCanvas.getContext('2d')!.drawImage(video, 0, 0);
-              triggerCaptureFromCanvas(fullCanvas, det.quad, code);
+              setIsProcessing(true);
+              processCurrentCanvasToPage(fullCanvas, det.quad, code)
+                .then((page) => startFinalizePages([...batchPages, page]))
+                .catch(() => {
+                  setIsProcessing(false);
+                  processorBusyRef.current = false;
+                });
               return;
             }
           }
@@ -376,9 +506,11 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     autoMode,
     settings.bugRotate,
     isProcessing,
-    pendingCapture,
+    pendingFinalize,
+    batchPages,
     recomputeViewBox,
-    triggerCaptureFromCanvas,
+    processCurrentCanvasToPage,
+    startFinalizePages,
   ]);
 
   const handleToggleFlash = async () => {
@@ -414,15 +546,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     img.src = srcUrl;
   };
 
-  // Capture camera photo directly into the 4-corner Crop Studio so user can inspect/adjust borders before saving
-  const handleShutterClick = () => {
+  const handleCaptureCamera = () => {
     if (isProcessing) return;
-
-    if (sourceMode === 'image' && imageCanvasRef.current) {
-      triggerCaptureFromCanvas(imageCanvasRef.current, detectedQuad);
-      return;
-    }
-
     const video = videoRef.current;
     if (video && video.videoWidth > 0) {
       const snap = document.createElement('canvas');
@@ -433,6 +558,100 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     } else {
       onToast('Importez une photo ou utilisez un exemple pour scanner');
     }
+  };
+
+  const handleAddPageToBatch = async () => {
+    if (isProcessing || !imageCanvasRef.current) return;
+    setIsProcessing(true);
+    await new Promise((r) => setTimeout(r, 20));
+    try {
+      const page = await processCurrentCanvasToPage(
+        imageCanvasRef.current,
+        detectedQuad
+      );
+      const nextPages = [...batchPages, page];
+      setBatchPages(nextPages);
+      setLoadedImage(null);
+      setDetectedQuad(null);
+      setSourceMode('camera');
+      onToast(
+        `Page ${nextPages.length} ajoutée — capturez la page ${nextPages.length + 1}`
+      );
+    } catch {
+      onToast('Échec du traitement de la page');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleSaveAndExportFromCrop = async () => {
+    if (isProcessing || !imageCanvasRef.current) return;
+    setIsProcessing(true);
+    await new Promise((r) => setTimeout(r, 20));
+    try {
+      const page = await processCurrentCanvasToPage(
+        imageCanvasRef.current,
+        detectedQuad
+      );
+      if (rescanTarget && onReplaceRescannedDoc) {
+        const { doc: targetDoc, pageIndex } = rescanTarget;
+        const newPage: ScannedPage = {
+          id: targetDoc.pages[pageIndex]?.id || page.id,
+          format: page.format,
+          dataUrl: page.dataUrl,
+          originalDataUrl: page.originalDataUrl,
+          sourceQuad: page.sourceQuad,
+          thumbnailUrl: page.thumbnailUrl,
+          width: page.width,
+          height: page.height,
+          colorMode: page.colorMode,
+          filterMode: page.filterMode,
+          qrCode: page.qrCode,
+        };
+        const updatedPages = [...targetDoc.pages];
+        updatedPages[pageIndex] = newPage;
+        const firstPage = updatedPages[0];
+        const updatedPdfDataUrl =
+          targetDoc.format === 'pdf' || targetDoc.pdfDataUrl
+            ? await buildPdfDataUrlFromPages(updatedPages, targetDoc.fileName)
+            : undefined;
+
+        const updatedDoc: ScannedDoc = {
+          ...targetDoc,
+          pages: updatedPages,
+          pdfDataUrl: updatedPdfDataUrl,
+          dataUrl: firstPage.dataUrl,
+          originalDataUrl: firstPage.originalDataUrl,
+          sourceQuad: firstPage.sourceQuad,
+          thumbnailUrl: firstPage.thumbnailUrl,
+          width: firstPage.width,
+          height: firstPage.height,
+          colorMode: firstPage.colorMode,
+          filterMode: firstPage.filterMode,
+        };
+        setLoadedImage(null);
+        setDetectedQuad(null);
+        setSourceMode('camera');
+        setIsProcessing(false);
+        await onReplaceRescannedDoc(updatedDoc);
+        onToast('Page rescannée et mise à jour');
+        return;
+      }
+
+      const allPages = [...batchPages, page];
+      setLoadedImage(null);
+      setDetectedQuad(null);
+      setSourceMode('camera');
+      setIsProcessing(false);
+      startFinalizePages(allPages);
+    } catch {
+      setIsProcessing(false);
+      onToast('Échec du traitement OpenCV');
+    }
+  };
+
+  const handleRemoveBatchPage = (id: string) => {
+    setBatchPages((prev) => prev.filter((p) => p.id !== id));
   };
 
   const handleToggleManualCrop = () => {
@@ -518,6 +737,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         }))
       : null;
 
+  const totalPendingIfSavedNow = batchPages.length + (sourceMode === 'image' ? 1 : 0);
+
   return (
     <div className="relative h-dvh w-full bg-zinc-950 text-white flex flex-col overflow-hidden select-none">
       <input
@@ -531,12 +752,36 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       {/* Compact Top Navigation Bar */}
       <header className="shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-zinc-950 border-b border-white/10">
         <div className="h-13 px-3 sm:px-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ShieldCheck className="w-5 h-5 text-[#00E676] shrink-0" />
-            <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {rescanTarget && onCancelRescan ? (
+              <button
+                type="button"
+                onClick={onCancelRescan}
+                aria-label="Annuler le rescan et revenir à l'aperçu"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            ) : (
+              <ShieldCheck className="w-5 h-5 text-[#00E676] shrink-0" />
+            )}
+            <div className="min-w-0 flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-semibold tracking-tight text-white truncate">
-                {sourceMode === 'image' ? 'Recadrer le document' : 'Open Note Scanner'}
+                {rescanTarget
+                  ? sourceMode === 'image'
+                    ? 'Recadrer la nouvelle page'
+                    : `Rescanner · Page ${rescanTarget.pageIndex + 1}`
+                  : sourceMode === 'image'
+                    ? `Recadrer · Page ${batchPages.length + 1}`
+                    : batchPages.length > 0
+                      ? `Scanner · Page ${batchPages.length + 1}`
+                      : 'Open Note Scanner'}
               </h1>
+              {!rescanTarget && (
+                <span className="text-[11px] font-medium text-zinc-400 whitespace-nowrap shrink-0">
+                  {exportFormatUpper}
+                </span>
+              )}
             </div>
           </div>
 
@@ -621,7 +866,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-base font-semibold text-white">
-                  Numériser un document localement
+                  {batchPages.length > 0
+                    ? `Ajouter la page ${batchPages.length + 1} (ex. Verso)`
+                    : 'Numériser un document localement'}
                 </h2>
                 <p className="text-sm text-zinc-400 leading-relaxed">
                   {cameraError}
@@ -634,7 +881,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
-                  Importer une photo
+                  {batchPages.length > 0
+                    ? `Importer la page ${batchPages.length + 1}`
+                    : 'Importer une photo'}
                 </button>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -766,21 +1015,57 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       {/* Thumb-Zone Bottom Control Dock */}
       <footer className="shrink-0 z-20 bg-zinc-950 border-t border-white/10 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-xl mx-auto px-3 pt-2.5 space-y-2.5">
+          {/* Active Multi-Page / Recto-Verso Batch Strip */}
+          {batchPages.length > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/90 border border-white/10 px-2.5 py-2">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0">
+                {batchPages.map((p, idx) => (
+                  <div key={p.id} className="relative shrink-0 group">
+                    <img
+                      src={p.thumbnailUrl}
+                      alt={`Page ${idx + 1}`}
+                      className="w-9 h-12 object-cover rounded-lg border border-white/20"
+                    />
+                    <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/80 text-[10px] font-mono tabular-nums text-white">
+                      {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBatchPage(p.id)}
+                      aria-label={`Retirer la page ${idx + 1}`}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-800 border border-white/25 text-zinc-200 hover:bg-red-600 hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                <span className="text-xs text-zinc-300 font-medium whitespace-nowrap pl-1 tabular-nums">
+                  {batchPages.length === 1
+                    ? '1 page prête'
+                    : `${batchPages.length} pages prêtes`}
+                </span>
+              </div>
+
+              {sourceMode === 'camera' && (
+                <button
+                  type="button"
+                  onClick={() => startFinalizePages(batchPages)}
+                  disabled={isProcessing}
+                  className="min-h-[40px] px-3 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span className="tabular-nums">
+                    Terminer ({batchPages.length})
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Filter & Crop Tools Strip */}
           <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             {/* Color / B&W Segmented Toggle */}
             <div className="flex items-center p-0.5 rounded-xl bg-zinc-900 border border-white/10 shrink-0">
-              <button
-                type="button"
-                onClick={() => setColorMode(false)}
-                className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  !colorMode
-                    ? 'bg-zinc-800 text-[#00E676]'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                N&amp;B
-              </button>
               <button
                 type="button"
                 onClick={() => setColorMode(true)}
@@ -792,6 +1077,17 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               >
                 <Palette className="w-3.5 h-3.5" />
                 <span>Couleur</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setColorMode(false)}
+                className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  !colorMode
+                    ? 'bg-zinc-800 text-[#00E676]'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                N&amp;B
               </button>
             </div>
 
@@ -807,7 +1103,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{filterMode ? 'Filtre actif' : 'Brut'}</span>
+              <span>{filterMode ? 'Filtre actif' : 'Original'}</span>
             </button>
 
             {sourceMode === 'image' ? (
@@ -875,7 +1171,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               <div className="flex justify-center">
                 <button
                   type="button"
-                  onClick={handleShutterClick}
+                  onClick={handleCaptureCamera}
                   aria-label="Capturer et recadrer le document"
                   className="w-16 h-16 rounded-full border-4 border-white/90 p-1 flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
                 >
@@ -883,19 +1179,31 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenGallery}
-                className="min-h-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[#00E676]" />
-                <span className="tabular-nums">
-                  Galerie{documentCount > 0 ? ` (${documentCount})` : ''}
-                </span>
-              </button>
+              {rescanTarget && onCancelRescan ? (
+                <button
+                  type="button"
+                  onClick={onCancelRescan}
+                  className="min-h-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-zinc-300" />
+                  <span>Annuler</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenGallery}
+                  aria-label="Ouvrir le dossier privé de l'application"
+                  className="min-h-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Folder className="w-4 h-4 text-[#00E676]" />
+                  <span className="tabular-nums">
+                    Dossier{documentCount > 0 ? ` (${documentCount})` : ''}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
-            <div className="flex items-center gap-2.5 pt-0.5">
+            <div className="flex items-center gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -903,30 +1211,41 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   setDetectedQuad(null);
                   setSourceMode('camera');
                 }}
-                className="min-h-[48px] px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                aria-label="Annuler cette capture"
+                title="Annuler cette capture"
+                className="min-h-[48px] min-w-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                <span>Annuler</span>
+                <span className="hidden sm:inline">Annuler</span>
               </button>
+
+              {!rescanTarget && (
+                <button
+                  type="button"
+                  onClick={handleAddPageToBatch}
+                  disabled={isProcessing}
+                  title="Ajouter cette page et scanner la suivante (ex. Verso)"
+                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-[#00E676]/40 disabled:opacity-50 text-[#00E676] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ Page</span>
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={handleShutterClick}
+                onClick={handleSaveAndExportFromCrop}
                 disabled={isProcessing}
-                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 min-h-[48px] px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Check className="w-4 h-4" />
-                <span>Enregistrer le scan</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenGallery}
-                aria-label="Ouvrir la galerie"
-                className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-[#00E676]" />
-                <span className="tabular-nums">{documentCount}</span>
+                <Check className="w-4 h-4 shrink-0" />
+                <span className="tabular-nums truncate">
+                  {rescanTarget
+                    ? 'Remplacer la page'
+                    : totalPendingIfSavedNow > 1
+                      ? `Enregistrer (${totalPendingIfSavedNow} p.)`
+                      : 'Enregistrer'}
+                </span>
               </button>
             </div>
           )}
@@ -946,15 +1265,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         />
       )}
 
-      {pendingCapture && (
+      {pendingFinalize && (
         <ScanTopicDialog
           onConfirm={(topic) => {
-            const cap = pendingCapture;
-            setPendingCapture(null);
-            finalizeCapture(cap.canvas, cap.quad, topic, cap.qrCode);
+            const pages = pendingFinalize;
+            setPendingFinalize(null);
+            commitAndSaveDocument(pages, topic);
           }}
           onCancel={() => {
-            setPendingCapture(null);
+            setPendingFinalize(null);
             processorBusyRef.current = false;
           }}
         />

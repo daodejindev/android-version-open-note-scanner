@@ -1,11 +1,55 @@
+import { ScannedDoc } from '../types/scanner';
+
 interface AndroidLocalSaverBridge {
-  saveFile(fileName: string, mimeType: string, base64Data: string): boolean;
+  saveToAppFolder?: (
+    folderName: string,
+    fileName: string,
+    base64Data: string
+  ) => boolean;
+  deleteFromAppFolder?: (folderName: string, fileName: string) => boolean;
+  clearAppFolder?: (folderName: string) => boolean;
+  exportFile?: (
+    callbackId: string,
+    fileName: string,
+    mimeType: string,
+    base64Data: string
+  ) => void;
+  saveFile?: (
+    fileName: string,
+    mimeType: string,
+    base64Data: string
+  ) => boolean;
 }
 
 declare global {
   interface Window {
     AndroidLocalSaver?: AndroidLocalSaverBridge;
+    __onAndroidExportResult?: (
+      callbackId: string,
+      exported: boolean,
+      cancelled: boolean
+    ) => void;
   }
+}
+
+export type LocalExportStatus = 'exported' | 'cancelled';
+
+const pendingExportResolvers = new Map<
+  string,
+  (status: LocalExportStatus) => void
+>();
+
+if (typeof window !== 'undefined') {
+  window.__onAndroidExportResult = (
+    callbackId: string,
+    exported: boolean,
+    cancelled: boolean
+  ) => {
+    const resolver = pendingExportResolvers.get(callbackId);
+    if (!resolver) return;
+    pendingExportResolvers.delete(callbackId);
+    resolver(exported && !cancelled ? 'exported' : 'cancelled');
+  };
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -18,20 +62,86 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function dataUrlToBase64(dataUrl: string): string {
+  const commaIdx = dataUrl.indexOf(',');
+  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+}
+
 /**
- * Saves bytes strictly locally on-device:
- * - On the Android APK WebView, writes directly into Downloads/OpenNoteScanner via MediaStore.
- * - On web browsers, triggers a local Blob download without network activity.
+ * Mirrors a document strictly inside the app's private internal folder on Android
+ * (getFilesDir()/OpenNoteScanner with .nomedia) — never MediaStore or device Gallery.
  */
-export function saveBytesLocally(
+export function syncDocumentToAppFolder(doc: ScannedDoc): void {
+  const bridge = window.AndroidLocalSaver;
+  if (!bridge?.saveToAppFolder) return;
+
+  const folder = doc.folder || 'OpenNoteScanner';
+  if (doc.pdfDataUrl) {
+    const baseName = doc.fileName.replace(/\.(pdf|jpg|jpeg|png)$/i, '');
+    bridge.saveToAppFolder(
+      folder,
+      `${baseName}.pdf`,
+      dataUrlToBase64(doc.pdfDataUrl)
+    );
+    return;
+  }
+
+  const pages = doc.pages && doc.pages.length > 0 ? doc.pages : null;
+  if (!pages || pages.length === 1) {
+    const pageUrl = pages ? pages[0].dataUrl : doc.dataUrl;
+    bridge.saveToAppFolder(folder, doc.fileName, dataUrlToBase64(pageUrl));
+    return;
+  }
+
+  const baseName = doc.fileName.replace(/\.(pdf|jpg|jpeg|png)$/i, '');
+  pages.forEach((p, idx) => {
+    const ext = p.format === 'png' ? 'png' : 'jpg';
+    const pageName = `${baseName}-P${String(idx + 1).padStart(2, '0')}.${ext}`;
+    bridge.saveToAppFolder!(folder, pageName, dataUrlToBase64(p.dataUrl));
+  });
+}
+
+export function removeDocumentFromAppFolder(doc: ScannedDoc): void {
+  const bridge = window.AndroidLocalSaver;
+  if (!bridge?.deleteFromAppFolder) return;
+
+  const folder = doc.folder || 'OpenNoteScanner';
+  const baseName = doc.fileName.replace(/\.(pdf|jpg|jpeg|png)$/i, '');
+  bridge.deleteFromAppFolder(folder, doc.fileName);
+  bridge.deleteFromAppFolder(folder, `${baseName}.pdf`);
+
+  if (doc.pages && doc.pages.length > 1) {
+    doc.pages.forEach((p, idx) => {
+      const ext = p.format === 'png' ? 'png' : 'jpg';
+      bridge.deleteFromAppFolder!(
+        folder,
+        `${baseName}-P${String(idx + 1).padStart(2, '0')}.${ext}`
+      );
+    });
+  }
+}
+
+export function clearAppFolderFiles(folderName: string): void {
+  window.AndroidLocalSaver?.clearAppFolder?.(folderName || 'OpenNoteScanner');
+}
+
+/**
+ * Exports bytes ONLY when the user explicitly requests export from the App Folder:
+ * - On Android APK: uses ACTION_CREATE_DOCUMENT system file saver (zero MediaStore/Gallery).
+ * - On web/PWA: triggers an offline local Blob download.
+ */
+export function exportBytesLocally(
   fileName: string,
   mimeType: string,
   bytes: Uint8Array
-): boolean {
-  if (window.AndroidLocalSaver) {
-    const base64 = uint8ToBase64(bytes);
-    const saved = window.AndroidLocalSaver.saveFile(fileName, mimeType, base64);
-    if (saved) return true;
+): Promise<LocalExportStatus> {
+  const bridge = window.AndroidLocalSaver;
+  if (bridge?.exportFile) {
+    return new Promise((resolve) => {
+      const callbackId = `exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      pendingExportResolvers.set(callbackId, resolve);
+      bridge.exportFile!(callbackId, fileName, mimeType, uint8ToBase64(bytes));
+    });
   }
 
   const arrayBuffer = bytes.buffer.slice(
@@ -49,5 +159,5 @@ export function saveBytesLocally(
   document.body.removeChild(link);
 
   setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-  return true;
+  return Promise.resolve('exported');
 }
