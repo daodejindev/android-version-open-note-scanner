@@ -4,10 +4,10 @@
   :root {
     --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-    --color-primary: #00E676;
-    --color-primary-dark: #00C853;
-    --color-scanner-green: #60FF60;
-    --color-scanner-stroke: #007F00;
+    --color-primary: #C93B4B;
+    --color-primary-dark: #B22E3D;
+    --color-scanner-accent: #F46B7A;
+    --color-scanner-stroke: #A82735;
   }
 
   html,

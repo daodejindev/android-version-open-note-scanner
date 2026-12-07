@@ -109,14 +109,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Privacy & Offline Local Processing */}
         <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#008A3C]">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B82E3D]">
               Confidentialité &amp; Mode hors ligne
             </h2>
           </div>
 
           <div className="divide-y divide-slate-100">
             <div className="px-5 py-4 flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-[#009640] shrink-0 mt-0.5" />
+              <ShieldCheck className="w-5 h-5 text-[#C93B4B] shrink-0 mt-0.5" />
               <div className="text-xs text-slate-600 leading-relaxed space-y-1">
                 <p className="text-sm font-medium text-slate-900">
                   Traitement 100 % local (OpenCV) — Aucun partage externe
@@ -133,7 +133,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-1">
                 <div className="text-sm font-medium text-slate-900 flex items-center gap-2">
-                  <WifiOff className="w-4 h-4 text-[#009640]" />
+                  <WifiOff className="w-4 h-4 text-[#C93B4B]" />
                   <span>Application autonome hors ligne</span>
                 </div>
                 <p className="text-xs text-slate-500">
@@ -171,7 +171,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Scanner & Format Settings */}
         <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#008A3C]">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B82E3D]">
               Numérisation &amp; Format
             </h2>
           </div>
@@ -196,6 +196,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
               <div>
                 <div className="text-sm font-medium text-slate-900">
+                  Détection auto des bords
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Détecte automatiquement les contours du document (activée par défaut).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.autoDetectBorders}
+                onChange={(e) => updateField('autoDetectBorders', e.target.checked)}
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
+              <div>
+                <div className="text-sm font-medium text-slate-900">
                   Respecter le ratio de l&apos;aperçu
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
@@ -206,7 +223,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="checkbox"
                 checked={settings.matchAspect}
                 onChange={(e) => updateField('matchAspect', e.target.checked)}
-                className="h-5 w-5 accent-[#00C853] rounded cursor-pointer shrink-0"
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
               />
             </label>
 
@@ -232,7 +249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       e.target.value as DocumentPageFormat
                     )
                   }
-                  className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#00C853] focus:outline-none"
+                  className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#C93B4B] focus:outline-none"
                 >
                   {PAGE_FORMAT_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -263,7 +280,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           parseFloat(e.target.value) || 0
                         )
                       }
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:border-[#00C853] focus:outline-none"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:border-[#C93B4B] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -285,7 +302,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           parseFloat(e.target.value) || 0
                         )
                       }
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:border-[#00C853] focus:outline-none"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:border-[#C93B4B] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -327,7 +344,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }
                       className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#00E676]/15 border-[#00C853] text-[#007F35]'
+                          ? 'bg-[#C93B4B]/12 border-[#C93B4B] text-[#A82735]'
                           : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
@@ -352,7 +369,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="checkbox"
                 checked={settings.bugRotate}
                 onChange={(e) => updateField('bugRotate', e.target.checked)}
-                className="h-5 w-5 accent-[#00C853] rounded cursor-pointer shrink-0"
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
               />
             </label>
 
@@ -375,17 +392,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) =>
                   updateField('storageFolder', e.target.value || 'OpenNoteScanner')
                 }
-                className="min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#00C853] focus:outline-none sm:w-52"
+                className="min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#C93B4B] focus:outline-none sm:w-52"
               />
             </div>
 
             <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
               <div>
                 <div className="text-sm font-medium text-slate-900">
-                  Demander un nom de sujet
+                  Préfixe de sujet automatique
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5">
-                  Préfixer chaque fichier scanné (ex: CNI-DOC-...)
+                  Propose un préfixe rapide avant le renommage (ex: CNI-DOC-...)
                 </div>
               </div>
               <input
@@ -394,7 +411,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) =>
                   updateField('customScanTopic', e.target.checked)
                 }
-                className="h-5 w-5 accent-[#00C853] rounded cursor-pointer shrink-0"
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
               />
             </label>
           </div>
@@ -403,7 +420,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* About & Local Policy */}
         <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#008A3C]">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#B82E3D]">
               Informations
             </h2>
           </div>
@@ -460,7 +477,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={settings.tags[tagId]}
                     onChange={(e) => updateTagLabel(tagId, e.target.value)}
                     placeholder={tagId}
-                    className="flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#00C853] focus:outline-none"
+                    className="flex-1 min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#C93B4B] focus:outline-none"
                   />
                 </div>
               ))}
@@ -469,7 +486,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTagNamesModal(false)}
-                className="min-h-[44px] px-5 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
               >
                 Fermer
               </button>

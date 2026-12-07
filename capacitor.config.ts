@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.todobom.opennotescanner',
-  appName: 'Open Note Scanner',
+  appName: 'Open Scanner',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

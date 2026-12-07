@@ -30,3 +30,4 @@ Most contributions here are with translations. Please [refer to the Changelog](h
 * [@miclill](https://github.com/miclill) - PDF Export feature - commit 3b48cd24ebdb96fc350f305b239fb185090e62b6
 * [@shoddysheep](https://github.com/shoddysheep) - Danish translation - PR #259
 * [@PatrykMis](https://github.com/PatrykMis) - Polish translation - PR #264
+* [@daodejindev](https://github.com/daodejindev) - updating the app, improving security, confidentiality and adding various functions

@@ -10,7 +10,7 @@ export const PWAInstallButton: React.FC = () => {
 
   if (isNativeAndroid) {
     return (
-      <div className="inline-flex items-center gap-2 text-xs font-medium text-[#008A3C]">
+      <div className="inline-flex items-center gap-2 text-xs font-medium text-[#B82E3D]">
         <CheckCircle2 className="w-4 h-4" />
         <span>Mode natif Android hors ligne (APK)</span>
       </div>
@@ -19,7 +19,7 @@ export const PWAInstallButton: React.FC = () => {
 
   if (isInstalled) {
     return (
-      <div className="inline-flex items-center gap-2 text-xs font-medium text-[#008A3C]">
+      <div className="inline-flex items-center gap-2 text-xs font-medium text-[#B82E3D]">
         <CheckCircle2 className="w-4 h-4" />
         <span>Installée en application mobile hors ligne</span>
       </div>
@@ -31,7 +31,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#00E676] hover:bg-[#00C853] px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors cursor-pointer"
+        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
       >
         <Download className="w-4 h-4" />
         Installer l&apos;application
@@ -47,7 +47,7 @@ export const PWAInstallButton: React.FC = () => {
           onClick={() => setShowIOSGuide(true)}
           className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
         >
-          <Smartphone className="w-4 h-4 text-[#00C853]" />
+          <Smartphone className="w-4 h-4 text-[#C93B4B]" />
           Installer sur iPhone / iPad
         </button>
 
@@ -75,7 +75,7 @@ export const PWAInstallButton: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-[#00E676] hover:bg-[#00C853] py-2.5 text-sm font-semibold text-zinc-950 transition-colors cursor-pointer"
+                className="mt-5 w-full min-h-[44px] rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
               >
                 Fermer
               </button>

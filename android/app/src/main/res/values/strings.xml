@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Open Note Scanner</string>
-    <string name="title_activity_main">Open Note Scanner</string>
+    <string name="app_name">Open Scanner</string>
+    <string name="title_activity_main">Open Scanner</string>
     <string name="package_name">com.todobom.opennotescanner</string>
     <string name="custom_url_scheme">com.todobom.opennotescanner</string>
 </resources>

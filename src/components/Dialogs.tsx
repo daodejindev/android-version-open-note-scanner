@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Download, ShieldCheck, X } from 'lucide-react';
+import appIconImg from '../assets/images/open_scanner_icon_1796666393579.jpg';
 
 interface ConfirmDialogProps {
   title: string;
@@ -41,7 +42,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <button
           type="button"
           onClick={onConfirm}
-          className="min-h-[44px] px-4 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+          className="min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
         >
           {confirmLabel}
         </button>
@@ -77,7 +78,7 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
         >
           OK
         </button>
@@ -86,25 +87,36 @@ export const AlertDialog: React.FC<AlertDialogProps> = ({
   </div>
 );
 
-interface ScanTopicDialogProps {
-  onConfirm: (topic: string | null) => void;
+interface SaveDocumentDialogProps {
+  title?: string;
+  subtitle?: string;
+  defaultBaseName: string;
+  extension: string;
+  confirmLabel?: string;
+  onConfirm: (baseName: string) => void;
   onCancel: () => void;
 }
 
-export const ScanTopicDialog: React.FC<ScanTopicDialogProps> = ({
+export const SaveDocumentDialog: React.FC<SaveDocumentDialogProps> = ({
+  title = 'Enregistrer le document',
+  subtitle,
+  defaultBaseName,
+  extension,
+  confirmLabel = 'Enregistrer',
   onConfirm,
   onCancel,
 }) => {
-  const [topic, setTopic] = useState('');
+  const [name, setName] = useState(defaultBaseName);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirm(topic.trim() || null);
+    const cleaned = name.trim() || defaultBaseName;
+    onConfirm(cleaned);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       role="dialog"
       aria-modal="true"
       onClick={onCancel}
@@ -114,37 +126,56 @@ export const ScanTopicDialog: React.FC<ScanTopicDialogProps> = ({
         className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-semibold text-slate-900">
-          Nom ou sujet du document
-        </h2>
-        <input
-          type="text"
-          autoFocus
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-          placeholder="Ex. : CNI, Passeport, Facture..."
-          className="mt-3 w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-[#00C853] focus:outline-none focus:ring-2 focus:ring-[#00E676]/30"
-        />
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+        {subtitle && (
+          <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
+        )}
+
+        <label
+          htmlFor="save-doc-name"
+          className="block mt-4 text-xs font-medium text-slate-600"
+        >
+          Nom du fichier
+        </label>
+        <div className="mt-1.5 flex items-center rounded-xl border border-slate-300 bg-white focus-within:border-[#C93B4B] focus-within:ring-2 focus-within:ring-[#C93B4B]/20 overflow-hidden">
+          <input
+            id="save-doc-name"
+            type="text"
+            autoFocus
+            value={name}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={defaultBaseName}
+            className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-sm text-slate-900 bg-transparent focus:outline-none"
+          />
+          {name && (
+            <button
+              type="button"
+              onClick={() => setName('')}
+              aria-label="Effacer le nom"
+              className="min-h-[44px] px-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <span className="px-3 py-2.5 text-xs font-mono font-semibold text-slate-500 bg-slate-50 border-l border-slate-200 select-none">
+            .{extension}
+          </span>
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[44px] px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
           >
             Annuler
           </button>
           <button
-            type="button"
-            onClick={() => onConfirm(null)}
-            className="min-h-[44px] px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-          >
-            Ignorer
-          </button>
-          <button
             type="submit"
-            className="min-h-[44px] px-4 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
           >
-            Enregistrer
+            {confirmLabel}
           </button>
         </div>
       </form>
@@ -165,7 +196,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
     >
       <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
         <h2 className="text-lg font-semibold text-slate-900">
-          À propos d&apos;Open Note Scanner
+          À propos d&apos;Open Scanner
         </h2>
         <button
           type="button"
@@ -178,9 +209,22 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
       </div>
 
       <div className="p-5 overflow-y-auto text-sm text-slate-700 space-y-4 leading-relaxed">
-        <p className="font-semibold text-slate-900">
-          © Claudemir Todo Bom — Open Note Scanner
-        </p>
+        <div className="flex items-center gap-3">
+          <img
+            src={appIconImg}
+            alt="Open Scanner"
+            referrerPolicy="no-referrer"
+            className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
+          />
+          <div>
+            <p className="font-semibold text-slate-900">
+              Open Scanner
+            </p>
+            <p className="text-xs font-medium text-[#B82E3D]">
+              Licence MIT
+            </p>
+          </div>
+        </div>
 
         <p>
           Application autonome et hors ligne pour numériser des documents
@@ -188,8 +232,8 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           en images ou en PDF multi-pages.
         </p>
 
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 flex items-start gap-2.5 text-xs text-emerald-950">
-          <ShieldCheck className="w-4 h-4 text-[#008A3C] shrink-0 mt-0.5" />
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-xs text-rose-950">
+          <ShieldCheck className="w-4 h-4 text-[#B82E3D] shrink-0 mt-0.5" />
           <span>
             Traitement 100 % local via OpenCV (WebAssembly). Aucun service tiers,
             aucune synchronisation Google et aucune permission réseau dans
@@ -201,7 +245,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <a
             href="/templates/a4-with-2-pages.pdf"
             download="A4 with 2 pages.pdf"
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[#007F35] font-medium hover:bg-emerald-100 transition-colors"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[#A82735] font-medium hover:bg-rose-100 transition-colors"
           >
             <Download className="w-4 h-4" />
             Télécharger le modèle A4 (PDF)
@@ -210,7 +254,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
 
         <section className="space-y-1.5">
           <h3 className="text-base font-semibold text-slate-900">Licence</h3>
-          <p>Licence publique générale GNU version 3 (GPLv3).</p>
+          <p>Licence MIT — Logiciel libre et hors ligne.</p>
         </section>
 
         <section className="space-y-1.5">
@@ -230,7 +274,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
         >
           Fermer
         </button>
@@ -288,7 +332,7 @@ export const PrivacyPolicyDialog: React.FC<{ onClose: () => void }> = ({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+          className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
         >
           Fermer
         </button>

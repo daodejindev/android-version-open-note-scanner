@@ -231,7 +231,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 onClick={() => setSelectionMode(true)}
                 className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl text-slate-700 hover:bg-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                <CheckSquare className="w-4 h-4 text-[#009640]" />
+                <CheckSquare className="w-4 h-4 text-[#C93B4B]" />
                 <span>Sélectionner</span>
               </button>
             )}
@@ -244,7 +244,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     ? clearSelection
                     : selectAll
                 }
-                className="min-h-[44px] px-3 flex items-center rounded-xl text-[#009640] hover:bg-emerald-50 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-3 flex items-center rounded-xl text-[#B82E3D] hover:bg-rose-50 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 {selectedIds.size === documents.length ? 'Aucun' : 'Tout'}
               </button>
@@ -281,7 +281,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <button
               type="button"
               onClick={onBackToScanner}
-              className="mt-6 min-h-[48px] px-5 py-2.5 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+              className="mt-6 min-h-[48px] px-5 py-2.5 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
             >
               Ouvrir le scanner
             </button>
@@ -298,9 +298,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   onPointerDown={() => handlePointerDown(doc.id)}
                   onPointerEnter={() => handlePointerEnter(doc.id)}
                   onClick={() => handleItemClick(doc.id)}
-                  className={`group relative rounded-2xl overflow-hidden bg-white border text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E676] cursor-pointer ${
+                  className={`group relative rounded-2xl overflow-hidden bg-white border text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C93B4B] cursor-pointer ${
                     isSelected
-                      ? 'border-[#00C853] ring-2 ring-[#00C853]'
+                      ? 'border-[#C93B4B] ring-2 ring-[#C93B4B]'
                       : 'border-slate-200 hover:border-slate-300'
                   }`}
                 >
@@ -315,7 +315,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                     {pageCount > 1 && (
                       <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-zinc-950/85 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums">
-                        <Layers className="w-3 h-3 text-[#00E676]" />
+                        <Layers className="w-3 h-3 text-[#F46B7A]" />
                         <span>{pageCount} pages</span>
                       </div>
                     )}
@@ -323,13 +323,13 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     {selectionMode && (
                       <div
                         className={`absolute inset-0 flex items-start justify-end p-2.5 ${
-                          isSelected ? 'bg-[#00C853]/20' : ''
+                          isSelected ? 'bg-[#C93B4B]/20' : ''
                         }`}
                       >
                         <span
                           className={`w-7 h-7 rounded-full flex items-center justify-center shadow ${
                             isSelected
-                              ? 'bg-[#00C853] text-white'
+                              ? 'bg-[#C93B4B] text-white'
                               : 'bg-white/90 border border-slate-300 text-transparent'
                           }`}
                         >
@@ -373,7 +373,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   }}
                   className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <CheckSquare className="w-4 h-4 text-[#009640]" />
+                  <CheckSquare className="w-4 h-4 text-[#C93B4B]" />
                   <span>Sélectionner pour exporter</span>
                 </button>
 
@@ -394,7 +394,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       type="button"
                       onClick={handleExportSelectedPdf}
                       disabled={isExportingPdf}
-                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-45 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <FileText className="w-4 h-4" />
                       <span className="tabular-nums">
@@ -407,7 +407,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       onClick={handleExportSelectedImages}
                       className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <Download className="w-4 h-4 text-[#009640]" />
+                      <Download className="w-4 h-4 text-[#C93B4B]" />
                       <span className="hidden sm:inline">Image</span>
                     </button>
                   </>
@@ -416,7 +416,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     <button
                       type="button"
                       onClick={handleExportSelectedImages}
-                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span className="tabular-nums">
@@ -431,7 +431,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       disabled={isExportingPdf}
                       className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <FileText className="w-4 h-4 text-[#009640]" />
+                      <FileText className="w-4 h-4 text-[#C93B4B]" />
                       <span>PDF</span>
                     </button>
                   </>

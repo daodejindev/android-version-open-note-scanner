@@ -1,6 +1,6 @@
 {
 	"appId": "com.todobom.opennotescanner",
-	"appName": "Open Note Scanner",
+	"appName": "Open Scanner",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https",

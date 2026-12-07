@@ -78,22 +78,25 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "pwa-maskable-512x512.png",
-    "revision": "83df39ecb2d204902d392aec6e535e11"
+    "revision": "ad6ec0753733c8cb81c9bb400dd076da"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "08c20e4c5d95caf9292bccf94c71734b"
+    "revision": "01e69abb0b031cd65158f9a3fefc119b"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "d4a9dee6c7e1b5010c8690de87eebdf4"
+    "revision": "ce9efa6916cd012c92a75bd834aec8d4"
   }, {
     "url": "index.html",
-    "revision": "9795bbb5512c4e16395686a1e9644bee"
+    "revision": "f3fa8eac9f95b4c263f999946e6a6828"
   }, {
     "url": "icon.svg",
-    "revision": "ba0ca1db1687b1faf7b88d5a7ec51cd2"
+    "revision": "832d99cc299cb5eeec33991bae1c9089"
+  }, {
+    "url": "favicon.ico",
+    "revision": "0a097c318f35170d065d4bd4d3c0c34b"
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "1abbe087310fec4f8051e33099698149"
+    "revision": "daad5784ed6419b6c27f7d9b08bd2ae3"
   }, {
     "url": "templates/a4-with-2-pages.pdf",
     "revision": "18e3145aed00b2e43dd923eaa87907e6"
@@ -110,32 +113,38 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/opencv-Dv3JZYqo.js",
     "revision": null
   }, {
-    "url": "assets/index-CIttnglz.css",
+    "url": "assets/open_scanner_icon_1796666393579-v51mfVTR.jpg",
     "revision": null
   }, {
-    "url": "assets/index-C4fWdVRJ.js",
+    "url": "assets/index-DWbEa6sj.css",
+    "revision": null
+  }, {
+    "url": "assets/index-CwJyjZbt.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "1abbe087310fec4f8051e33099698149"
+    "revision": "daad5784ed6419b6c27f7d9b08bd2ae3"
+  }, {
+    "url": "favicon.ico",
+    "revision": "0a097c318f35170d065d4bd4d3c0c34b"
   }, {
     "url": "icon.svg",
-    "revision": "ba0ca1db1687b1faf7b88d5a7ec51cd2"
+    "revision": "832d99cc299cb5eeec33991bae1c9089"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "d4a9dee6c7e1b5010c8690de87eebdf4"
+    "revision": "ce9efa6916cd012c92a75bd834aec8d4"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "08c20e4c5d95caf9292bccf94c71734b"
+    "revision": "01e69abb0b031cd65158f9a3fefc119b"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "83df39ecb2d204902d392aec6e535e11"
+    "revision": "ad6ec0753733c8cb81c9bb400dd076da"
   }, {
     "url": "templates/a4-with-2-pages.pdf",
     "revision": "18e3145aed00b2e43dd923eaa87907e6"
   }, {
     "url": "manifest.webmanifest",
-    "revision": "bb40fd5b707ad5aee9b008890cf2facd"
+    "revision": "a0a665ddf8db290c6d1db20b191b7151"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));

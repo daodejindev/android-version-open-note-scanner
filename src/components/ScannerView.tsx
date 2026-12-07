@@ -9,14 +9,15 @@ import {
   Upload,
   Camera,
   RotateCcw,
+  RotateCw,
   Crop,
   Check,
-  ShieldCheck,
   Maximize2,
   X,
   Plus,
   FileText,
   ArrowLeft,
+  Scan,
 } from 'lucide-react';
 import { AppSettings, Quad, ScannedDoc, ScannedPage } from '../types/scanner';
 import {
@@ -32,9 +33,15 @@ import {
 } from '../utils/imageProcessor';
 import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
-import { createFileName } from '../utils/storage';
+import {
+  rotateCanvas,
+  rotateQuadCoords,
+  RotationDegrees,
+} from '../utils/rotateHelper';
+import { buildCustomFileName, createFileName } from '../utils/storage';
 import { CornerAngleIcon } from './TagIcons';
-import { ScanTopicDialog } from './Dialogs';
+import { SaveDocumentDialog } from './Dialogs';
+import appIconImg from '../assets/images/open_scanner_icon_1796666393579.jpg';
 import sampleNoteImg from '../assets/images/sample_handwritten_note_1796547699795.jpg';
 import sampleReceiptImg from '../assets/images/sample_printed_receipt_1796547699384.jpg';
 
@@ -47,6 +54,7 @@ interface ScannerViewProps {
   settings: AppSettings;
   documentCount: number;
   rescanTarget?: RescanTarget | null;
+  onUpdateSettings: (next: AppSettings) => void;
   onSaveDocument: (doc: ScannedDoc) => Promise<void>;
   onReplaceRescannedDoc?: (updated: ScannedDoc) => Promise<void>;
   onCancelRescan?: () => void;
@@ -91,6 +99,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   settings,
   documentCount,
   rescanTarget = null,
+  onUpdateSettings,
   onSaveDocument,
   onReplaceRescannedDoc,
   onCancelRescan,
@@ -121,9 +130,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [cvReady, setCvReady] = useState(false);
 
   const [batchPages, setBatchPages] = useState<BatchPage[]>([]);
-  const [pendingFinalize, setPendingFinalize] = useState<BatchPage[] | null>(
-    null
-  );
+  const [pendingFinalize, setPendingFinalize] = useState<{
+    pages: BatchPage[];
+    defaultBaseName: string;
+  } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -131,6 +141,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const processorBusyRef = useRef(false);
+  const skipNextImageAutoDetectRef = useRef(false);
+  const autoDetectBorders = settings.autoDetectBorders;
+  const autoDetectBordersRef = useRef(autoDetectBorders);
+  autoDetectBordersRef.current = autoDetectBorders;
 
   const [viewBox, setViewBox] = useState<ViewBoxSize>({
     width: 0,
@@ -265,6 +279,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     ctx.drawImage(loadedImage, 0, 0);
     recomputeViewBox(loadedImage.naturalWidth, loadedImage.naturalHeight);
 
+    if (skipNextImageAutoDetectRef.current) {
+      skipNextImageAutoDetectRef.current = false;
+      return;
+    }
+
+    if (!autoDetectBordersRef.current) {
+      setDetectedQuad(null);
+      return;
+    }
+
     if (cvReady) {
       const result = detectPreviewDocument(
         canvas,
@@ -330,7 +354,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   );
 
   const commitAndSaveDocument = useCallback(
-    async (pages: BatchPage[], topic: string | null) => {
+    async (pages: BatchPage[], customBaseName: string | null) => {
       if (pages.length === 0) return;
       setIsProcessing(true);
       await new Promise((r) => setTimeout(r, 20));
@@ -353,12 +377,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         }));
 
         const isPdf = settings.exportFormat === 'pdf';
-        const fileName = createFileName(
-          topic,
-          settings.exportFormat,
-          undefined,
-          nowDate
-        );
+        const fileName = customBaseName?.trim()
+          ? buildCustomFileName(customBaseName, settings.exportFormat)
+          : createFileName(null, settings.exportFormat, undefined, nowDate);
         const pdfDataUrl = isPdf
           ? await buildPdfDataUrlFromPages(scannedPages, fileName)
           : undefined;
@@ -378,10 +399,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           width: firstPage.width,
           height: firstPage.height,
           createdAt: now,
-          scanTopic: topic ?? undefined,
+          scanTopic: customBaseName?.trim() || undefined,
           totalPages: scannedPages.length,
           tags: [],
-          userComment: 'Generated using Open Note Scanner',
+          userComment: 'Generated using Open Scanner',
           qrCode: firstPage.qrCode,
           colorMode: firstPage.colorMode,
           filterMode: firstPage.filterMode,
@@ -392,11 +413,11 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         onToast(
           isPdf
             ? scannedPages.length > 1
-              ? `Document PDF (${scannedPages.length} pages) enregistré dans le dossier de l'app`
-              : "Document PDF enregistré dans le dossier de l'app"
+              ? `PDF (${scannedPages.length} pages) enregistré : ${fileName}`
+              : `PDF enregistré : ${fileName}`
             : scannedPages.length > 1
-              ? `Document (${scannedPages.length} pages) enregistré dans le dossier de l'app`
-              : `Document ${exportFormatUpper} enregistré dans le dossier de l'app`
+              ? `Document (${scannedPages.length} pages) enregistré : ${fileName}`
+              : `Document enregistré : ${fileName}`
         );
 
         const lastThumb = pages[pages.length - 1].thumbnailUrl;
@@ -413,7 +434,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     [
       settings.storageFolder,
       settings.exportFormat,
-      exportFormatUpper,
       onSaveDocument,
       onToast,
     ]
@@ -422,17 +442,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const startFinalizePages = useCallback(
     (pages: BatchPage[]) => {
       if (pages.length === 0) return;
-      if (settings.customScanTopic) {
-        setPendingFinalize(pages);
-      } else {
-        commitAndSaveDocument(pages, null);
-      }
+      const defaultBaseName = createFileName(null, settings.exportFormat).replace(
+        /\.(pdf|jpe?g|png)$/i,
+        ''
+      );
+      setIsProcessing(false);
+      setPendingFinalize({ pages, defaultBaseName });
     },
-    [settings.customScanTopic, commitAndSaveDocument]
+    [settings.exportFormat]
   );
 
   useEffect(() => {
     if (sourceMode !== 'camera' || cameraError || !cvReady) return;
+    if (!autoDetectBorders) {
+      setDetectedQuad(null);
+    }
 
     const timer = window.setInterval(() => {
       const video = videoRef.current;
@@ -450,15 +474,19 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       processorBusyRef.current = true;
       try {
         recomputeViewBox(video.videoWidth, video.videoHeight);
-        const det = detectPreviewDocument(
-          video,
-          video.videoWidth,
-          video.videoHeight,
-          docAspectRatio
-        );
-        setDetectedQuad(det.quad);
+        let nextQuad: Quad | null = null;
+        if (autoDetectBorders) {
+          const det = detectPreviewDocument(
+            video,
+            video.videoWidth,
+            video.videoHeight,
+            docAspectRatio
+          );
+          nextQuad = det.quad;
+          setDetectedQuad(det.quad);
+        }
 
-        if (autoMode && det.quad) {
+        if (autoMode && (nextQuad || !autoDetectBorders)) {
           const qrCanvas = document.createElement('canvas');
           const scale = Math.min(1, 720 / video.videoHeight);
           qrCanvas.width = Math.round(video.videoWidth * scale);
@@ -480,7 +508,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               fullCanvas.height = video.videoHeight;
               fullCanvas.getContext('2d')!.drawImage(video, 0, 0);
               setIsProcessing(true);
-              processCurrentCanvasToPage(fullCanvas, det.quad, code)
+              processCurrentCanvasToPage(fullCanvas, nextQuad, code)
                 .then((page) => startFinalizePages([...batchPages, page]))
                 .catch(() => {
                   setIsProcessing(false);
@@ -502,6 +530,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     sourceMode,
     cameraError,
     cvReady,
+    autoDetectBorders,
     docAspectRatio,
     autoMode,
     settings.bugRotate,
@@ -639,6 +668,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       }
 
       const allPages = [...batchPages, page];
+      setBatchPages(allPages);
       setLoadedImage(null);
       setDetectedQuad(null);
       setSourceMode('camera');
@@ -686,6 +716,54 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setDetectedQuad(buildFallbackQuad(canvas.width, canvas.height));
       onToast('Aucun bord trouvé — ajustez le cadre manuellement');
     }
+  };
+
+  const handleToggleAutoDetectBorders = () => {
+    const next = !autoDetectBorders;
+    onUpdateSettings({
+      ...settings,
+      autoDetectBorders: next,
+    });
+    if (!next) {
+      if (sourceMode === 'camera') {
+        setDetectedQuad(null);
+      }
+      onToast('Détection auto des bords désactivée');
+    } else {
+      onToast('Détection auto des bords activée');
+      if (sourceMode === 'image' && imageCanvasRef.current && cvReady) {
+        const canvas = imageCanvasRef.current;
+        const res = detectPreviewDocument(
+          canvas,
+          canvas.width,
+          canvas.height,
+          docAspectRatio
+        );
+        setDetectedQuad(
+          res.quad ?? buildFallbackQuad(canvas.width, canvas.height)
+        );
+      }
+    }
+  };
+
+  const handleRotateCapturedImage = (degrees: RotationDegrees) => {
+    const canvas = imageCanvasRef.current;
+    if (!canvas) return;
+    const oldW = canvas.width;
+    const oldH = canvas.height;
+    const rotated = rotateCanvas(canvas, degrees);
+    const nextQuad = detectedQuad
+      ? rotateQuadCoords(detectedQuad, oldW, oldH, degrees)
+      : null;
+
+    skipNextImageAutoDetectRef.current = true;
+    setDetectedQuad(nextQuad);
+    const img = new Image();
+    img.onload = () => {
+      setLoadedImage(img);
+    };
+    img.src = rotated.toDataURL('image/png');
+    onToast(`Document pivoté de ${degrees}°`);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -763,7 +841,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 <ArrowLeft className="w-5 h-5" />
               </button>
             ) : (
-              <ShieldCheck className="w-5 h-5 text-[#00E676] shrink-0" />
+              <img
+                src={appIconImg}
+                alt="Open Scanner"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-lg border border-white/15 shrink-0"
+              />
             )}
             <div className="min-w-0 flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-semibold tracking-tight text-white truncate">
@@ -775,7 +858,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                     ? `Recadrer · Page ${batchPages.length + 1}`
                     : batchPages.length > 0
                       ? `Scanner · Page ${batchPages.length + 1}`
-                      : 'Open Note Scanner'}
+                      : 'Open Scanner'}
               </h1>
               {!rescanTarget && (
                 <span className="text-[11px] font-medium text-zinc-400 whitespace-nowrap shrink-0">
@@ -794,7 +877,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 aria-label="Activer ou désactiver le flash"
                 className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                   flashMode
-                    ? 'bg-[#00E676]/20 text-[#00E676]'
+                    ? 'bg-[#F46B7A]/20 text-[#F46B7A]'
                     : 'text-zinc-300 hover:bg-white/10'
                 }`}
               >
@@ -861,7 +944,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         {sourceMode === 'camera' && cameraError && (
           <div className="absolute inset-0 flex items-center justify-center p-5">
             <div className="max-w-md w-full rounded-2xl bg-zinc-900 border border-white/10 p-6 text-center shadow-2xl space-y-4">
-              <div className="w-12 h-12 rounded-xl bg-[#00E676]/15 text-[#00E676] flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-xl bg-[#F46B7A]/15 text-[#F46B7A] flex items-center justify-center mx-auto">
                 <Camera className="w-6 h-6" />
               </div>
               <div className="space-y-1.5">
@@ -878,7 +961,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
                   {batchPages.length > 0
@@ -936,8 +1019,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               {displayQuad && (
                 <polygon
                   points={displayQuad.map((p) => `${p.x},${p.y}`).join(' ')}
-                  fill="rgba(0, 230, 118, 0.16)"
-                  stroke="#00E676"
+                  fill="rgba(244, 107, 122, 0.16)"
+                  stroke="#F46B7A"
                   strokeWidth="2.5"
                 />
               )}
@@ -990,8 +1073,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   <span
                     className={`w-7 h-7 rounded-full border-2 shadow-lg flex items-center justify-center transition-transform ${
                       draggingCorner === idx
-                        ? 'scale-125 bg-[#00E676] border-white'
-                        : 'bg-zinc-950/75 border-[#00E676]'
+                        ? 'scale-125 bg-[#F46B7A] border-white'
+                        : 'bg-zinc-950/75 border-[#F46B7A]'
                     }`}
                   >
                     <span className="w-2 h-2 rounded-full bg-white" />
@@ -1004,7 +1087,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         {/* Processing Overlay */}
         {isProcessing && (
           <div className="absolute inset-0 z-30 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3">
-            <div className="w-11 h-11 rounded-full border-4 border-[#00E676]/25 border-t-[#00E676] animate-spin" />
+            <div className="w-11 h-11 rounded-full border-4 border-[#F46B7A]/25 border-t-[#F46B7A] animate-spin" />
             <span className="text-xs font-medium text-zinc-200">
               Traitement OpenCV local...
             </span>
@@ -1051,7 +1134,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   type="button"
                   onClick={() => startFinalizePages(batchPages)}
                   disabled={isProcessing}
-                  className="min-h-[40px] px-3 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span className="tabular-nums">
@@ -1071,7 +1154,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => setColorMode(true)}
                 className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   colorMode
-                    ? 'bg-zinc-800 text-[#00E676]'
+                    ? 'bg-zinc-800 text-[#F46B7A]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1083,7 +1166,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => setColorMode(false)}
                 className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   !colorMode
-                    ? 'bg-zinc-800 text-[#00E676]'
+                    ? 'bg-zinc-800 text-[#F46B7A]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1098,7 +1181,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               aria-pressed={filterMode}
               className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filterMode
-                  ? 'bg-zinc-900 border-[#00E676]/50 text-[#00E676]'
+                  ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                   : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
               }`}
             >
@@ -1113,7 +1196,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   onClick={handleToggleManualCrop}
                   className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     detectedQuad
-                      ? 'bg-zinc-900 border-[#00E676]/50 text-[#00E676]'
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                       : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -1138,21 +1221,56 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Auto</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleRotateCapturedImage(90)}
+                  aria-label="Pivoter de 90 degrés"
+                  title="Pivoter de 90°"
+                  className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>90°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRotateCapturedImage(180)}
+                  aria-label="Retourner de 180 degrés"
+                  title="Retourner à l'endroit (180°)"
+                  className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span>180°</span>
+                </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setAutoMode((v) => !v)}
-                aria-pressed={autoMode}
-                className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  autoMode
-                    ? 'bg-zinc-900 border-[#00E676]/50 text-[#00E676]'
-                    : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
-                }`}
-              >
-                <FileSearch className="w-3.5 h-3.5" />
-                <span>{autoMode ? 'Auto QR' : 'Manuel'}</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleAutoDetectBorders}
+                  aria-pressed={autoDetectBorders}
+                  title="Activer ou désactiver la détection automatique des bords"
+                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    autoDetectBorders
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                      : 'bg-zinc-900 border-white/10 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Scan className="w-3.5 h-3.5" />
+                  <span>{autoDetectBorders ? 'Bords auto' : 'Bords off'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoMode((v) => !v)}
+                  aria-pressed={autoMode}
+                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    autoMode
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                      : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <FileSearch className="w-3.5 h-3.5" />
+                  <span>{autoMode ? 'Auto QR' : 'Manuel'}</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -1164,7 +1282,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Upload className="w-4 h-4 text-[#00E676]" />
+                <Upload className="w-4 h-4 text-[#F46B7A]" />
                 <span>Importer</span>
               </button>
 
@@ -1175,7 +1293,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   aria-label="Capturer et recadrer le document"
                   className="w-16 h-16 rounded-full border-4 border-white/90 p-1 flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
                 >
-                  <span className="w-full h-full rounded-full bg-[#00E676] hover:bg-[#00C853] block transition-colors" />
+                  <span className="w-full h-full rounded-full bg-[#C93B4B] hover:bg-[#B22E3D] block transition-colors" />
                 </button>
               </div>
 
@@ -1195,7 +1313,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   aria-label="Ouvrir le dossier privé de l'application"
                   className="min-h-[48px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <Folder className="w-4 h-4 text-[#00E676]" />
+                  <Folder className="w-4 h-4 text-[#F46B7A]" />
                   <span className="tabular-nums">
                     Dossier{documentCount > 0 ? ` (${documentCount})` : ''}
                   </span>
@@ -1225,7 +1343,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   onClick={handleAddPageToBatch}
                   disabled={isProcessing}
                   title="Ajouter cette page et scanner la suivante (ex. Verso)"
-                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-[#00E676]/40 disabled:opacity-50 text-[#00E676] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-[#F46B7A]/40 disabled:opacity-50 text-[#F46B7A] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>+ Page</span>
@@ -1236,7 +1354,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 type="button"
                 onClick={handleSaveAndExportFromCrop}
                 disabled={isProcessing}
-                className="flex-1 min-h-[48px] px-3.5 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 min-h-[48px] px-3.5 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Check className="w-4 h-4 shrink-0" />
                 <span className="tabular-nums truncate">
@@ -1256,7 +1374,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         <img
           src={flyingThumb}
           alt="Aperçu du document numérisé"
-          className="fixed z-40 w-24 h-32 object-cover rounded-lg border-2 border-[#00E676] shadow-2xl pointer-events-none animate-fly-to-gallery"
+          className="fixed z-40 w-24 h-32 object-cover rounded-lg border-2 border-[#F46B7A] shadow-2xl pointer-events-none animate-fly-to-gallery"
           style={{
             left: '50%',
             top: '50%',
@@ -1266,11 +1384,23 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       )}
 
       {pendingFinalize && (
-        <ScanTopicDialog
-          onConfirm={(topic) => {
-            const pages = pendingFinalize;
+        <SaveDocumentDialog
+          title="Enregistrer le document"
+          subtitle={`${exportFormatUpper} · ${pendingFinalize.pages.length} ${
+            pendingFinalize.pages.length > 1 ? 'pages' : 'page'
+          } · Dossier de l'app`}
+          defaultBaseName={pendingFinalize.defaultBaseName}
+          extension={
+            settings.exportFormat === 'pdf'
+              ? 'pdf'
+              : settings.exportFormat === 'png'
+                ? 'png'
+                : 'jpg'
+          }
+          onConfirm={(customBaseName) => {
+            const { pages } = pendingFinalize;
             setPendingFinalize(null);
-            commitAndSaveDocument(pages, topic);
+            commitAndSaveDocument(pages, customBaseName);
           }}
           onCancel={() => {
             setPendingFinalize(null);

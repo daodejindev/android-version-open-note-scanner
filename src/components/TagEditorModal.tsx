@@ -64,7 +64,7 @@ export const TagEditorModal: React.FC<TagEditorModalProps> = ({
                 aria-pressed={isActive}
                 className={`min-h-[44px] flex flex-col items-center justify-center rounded-xl p-1.5 transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#00E676]/15 ring-2 ring-[#00E676]'
+                    ? 'bg-[#C93B4B]/15 ring-2 ring-[#C93B4B]'
                     : 'bg-slate-100 hover:bg-slate-200'
                 }`}
               >
@@ -95,7 +95,7 @@ export const TagEditorModal: React.FC<TagEditorModalProps> = ({
           <button
             type="button"
             onClick={() => onSave(Array.from(selected))}
-            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-zinc-950 bg-[#00E676] hover:bg-[#00C853] rounded-xl transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-[#C93B4B] hover:bg-[#B22E3D] rounded-xl transition-colors cursor-pointer"
           >
             Valider
           </button>

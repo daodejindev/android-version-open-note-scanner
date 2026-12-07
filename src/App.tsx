@@ -109,6 +109,7 @@ export function App() {
           settings={settings}
           documentCount={documents.length}
           rescanTarget={rescanTarget}
+          onUpdateSettings={handleUpdateSettings}
           onSaveDocument={handleSaveDocument}
           onReplaceRescannedDoc={async (updatedDoc) => {
             await handleUpdateDocument(updatedDoc);
@@ -216,7 +217,7 @@ export function App() {
       {!isOnline && (
         <div
           role="status"
-          className={`fixed z-40 inline-flex items-center gap-1.5 rounded-xl bg-zinc-900/90 border border-white/15 px-2.5 py-1 text-xs font-medium text-[#00E676] shadow-lg pointer-events-none ${
+          className={`fixed z-40 inline-flex items-center gap-1.5 rounded-xl bg-zinc-900/90 border border-white/15 px-2.5 py-1 text-xs font-medium text-[#F46B7A] shadow-lg pointer-events-none ${
             screen === 'scanner'
               ? 'top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] left-[max(0.75rem,env(safe-area-inset-left))]'
               : 'bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4.5rem))] right-[max(1rem,env(safe-area-inset-right))]'

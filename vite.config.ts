@@ -10,6 +10,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
+        'favicon.ico',
         'icon.svg',
         'apple-touch-icon.png',
         'pwa-192x192.png',
@@ -19,12 +20,12 @@ export default defineConfig({
       ],
       manifest: {
         id: '/',
-        name: 'Open Note Scanner',
-        short_name: 'NoteScanner',
+        name: 'Open Scanner',
+        short_name: 'Open Scanner',
         description:
           'Offline document and PDF scanner processing everything locally on your device without third-party sharing.',
-        theme_color: '#00C853',
-        background_color: '#000000',
+        theme_color: '#0D0D0F',
+        background_color: '#0D0D0F',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',

@@ -18,6 +18,7 @@ const STORE_NAME = 'documents';
 const SETTINGS_KEY = 'open_note_scanner_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  autoDetectBorders: true,
   matchAspect: true,
   documentPageFormat: '0',
   customPageFormatWidth: 0,
@@ -52,6 +53,7 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      autoDetectBorders: parsed.autoDetectBorders ?? true,
       exportFormat,
       savePng: exportFormat === 'png',
       tags: {
@@ -200,11 +202,34 @@ export function createFileName(
   return `${topicPrefix}DOC-${stamp}${pageSuffix}${suffix}`;
 }
 
+export function buildCustomFileName(
+  rawBaseName: string,
+  formatOrSavePng: ExportFormat | boolean
+): string {
+  const suffix =
+    typeof formatOrSavePng === 'boolean'
+      ? formatOrSavePng
+        ? '.png'
+        : '.jpg'
+      : formatOrSavePng === 'pdf'
+        ? '.pdf'
+        : formatOrSavePng === 'png'
+          ? '.png'
+          : '.jpg';
+  const stripped = rawBaseName
+    .trim()
+    .replace(/\.(pdf|jpe?g|png)$/i, '')
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .trim();
+  const safeBase = stripped || createFileName(null, formatOrSavePng).replace(/\.(pdf|jpe?g|png)$/i, '');
+  return `${safeBase}${suffix}`;
+}
+
 export function buildUserCommentWithTags(
   baseComment: string,
   activeTags: StandardTagId[]
 ): string {
-  let result = baseComment || 'Generated using Open Note Scanner';
+  let result = baseComment || 'Generated using Open Scanner';
   for (const tag of STANDARD_TAG_IDS) {
     const token = `<${tag}>`;
     const hasToken = result.includes(token);

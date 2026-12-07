@@ -1,4 +1,4 @@
-Copyright 2016 Original release - Claudemir Todo Bom
+Copyright 2016 Orignal project by - Claudemir Todo Bom
 Copyright 2026 Forked project - Updated by Rémy Özkan
 
 Software licensed under the GPL version 3 available in GPLv3.TXT and

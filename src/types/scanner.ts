@@ -29,6 +29,7 @@ export type DocumentPageFormat = '0' | '1.4142' | '1.5455' | '1.2941' | '0.0001'
 export type ExportFormat = 'pdf' | 'jpeg' | 'png';
 
 export interface AppSettings {
+  autoDetectBorders: boolean;
   matchAspect: boolean;
   documentPageFormat: DocumentPageFormat;
   customPageFormatWidth: number;

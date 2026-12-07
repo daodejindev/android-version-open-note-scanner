@@ -11,18 +11,26 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  RotateCw,
   Crop,
   SlidersHorizontal,
   Camera,
+  Pencil,
 } from 'lucide-react';
 import { AppSettings, ScannedDoc, StandardTagId } from '../types/scanner';
-import { buildUserCommentWithTags, parseTagsFromComment } from '../utils/storage';
+import {
+  buildCustomFileName,
+  buildUserCommentWithTags,
+  parseTagsFromComment,
+} from '../utils/storage';
+import { removeDocumentFromAppFolder } from '../utils/localFileSaver';
 import {
   buildPdfDataUrlFromPages,
   exportDocumentAsPdf,
 } from '../utils/pdfHelper';
 import { saveDocumentsLocally } from '../utils/shareHelper';
-import { AlertDialog, ConfirmDialog } from './Dialogs';
+import { rotateScannedPage, RotationDegrees } from '../utils/rotateHelper';
+import { AlertDialog, ConfirmDialog, SaveDocumentDialog } from './Dialogs';
 import { TagEditorModal } from './TagEditorModal';
 import { StandardTagIcon } from './TagIcons';
 import { PageEditInitialTool } from './PageEditView';
@@ -78,8 +86,10 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showTagEditor, setShowTagEditor] = useState(false);
+  const [showRenameModal, setShowRenameModal] = useState(false);
   const [showPngUnsupportedAlert, setShowPngUnsupportedAlert] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isRotating, setIsRotating] = useState(false);
 
   const dragStartRef = useRef<{
     x: number;
@@ -217,6 +227,58 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     onToast('Document supprimé');
   };
 
+  const handleRenameDocument = async (newBaseName: string) => {
+    setShowRenameModal(false);
+    const fmt = doc.format === 'pdf' ? 'pdf' : doc.format === 'png' ? 'png' : 'jpeg';
+    const nextFileName = buildCustomFileName(newBaseName, fmt);
+    if (nextFileName === doc.fileName) return;
+
+    removeDocumentFromAppFolder(doc);
+    const updatedPdfDataUrl =
+      doc.format === 'pdf' || doc.pdfDataUrl
+        ? await buildPdfDataUrlFromPages(pages, nextFileName)
+        : undefined;
+
+    await onUpdateDocument({
+      ...doc,
+      fileName: nextFileName,
+      pdfDataUrl: updatedPdfDataUrl,
+    });
+    onToast(`Document renommé : ${nextFileName}`);
+  };
+
+  const handleRotateCurrentPage = async (degrees: RotationDegrees) => {
+    if (isRotating) return;
+    setIsRotating(true);
+    try {
+      const rotatedPage = await rotateScannedPage(currentPage, degrees);
+      const updatedPages = [...pages];
+      updatedPages[safePageIndex] = rotatedPage;
+      const firstPage = updatedPages[0];
+      const updatedPdfDataUrl =
+        doc.format === 'pdf' || doc.pdfDataUrl
+          ? await buildPdfDataUrlFromPages(updatedPages, doc.fileName)
+          : undefined;
+
+      await onUpdateDocument({
+        ...doc,
+        pages: updatedPages,
+        pdfDataUrl: updatedPdfDataUrl,
+        dataUrl: firstPage.dataUrl,
+        originalDataUrl: firstPage.originalDataUrl,
+        sourceQuad: firstPage.sourceQuad,
+        thumbnailUrl: firstPage.thumbnailUrl,
+        width: firstPage.width,
+        height: firstPage.height,
+      });
+      onToast(`Page pivotée de ${degrees}°`);
+    } catch {
+      onToast('Impossible de pivoter cette page');
+    } finally {
+      setIsRotating(false);
+    }
+  };
+
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.25 : -0.25;
@@ -312,6 +374,15 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowRenameModal(true)}
+              title="Renommer"
+              aria-label="Renommer le document"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={handleTagClick}
@@ -439,30 +510,51 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
       {/* Bottom Thumb Action Bar */}
       <footer className="shrink-0 bg-zinc-950 border-t border-white/10 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-2xl mx-auto px-3 sm:px-6 pt-2 space-y-2">
-          {/* Edit Page Row: Recadrer, Filtres, Rescanner */}
-          <div className="grid grid-cols-3 gap-2">
+          {/* Edit Page Row: Recadrer, Filtres, Pivoter 90°/180°, Rescanner */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => onEditPage(safePageIndex, 'crop')}
-              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Crop className="w-3.5 h-3.5 text-[#00E676]" />
+              <Crop className="w-3.5 h-3.5 text-[#F46B7A]" />
               <span>Recadrer</span>
             </button>
             <button
               type="button"
               onClick={() => onEditPage(safePageIndex, 'filter')}
-              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#00E676]" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#F46B7A]" />
               <span>Filtres</span>
             </button>
             <button
               type="button"
-              onClick={() => onRescanPage(safePageIndex)}
-              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              onClick={() => handleRotateCurrentPage(90)}
+              disabled={isRotating}
+              aria-label="Pivoter la page de 90 degrés"
+              title="Pivoter de 90°"
+              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Camera className="w-3.5 h-3.5 text-[#00E676]" />
+              <RotateCw className="w-3.5 h-3.5 text-[#F46B7A]" />
+              <span>90°</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRotateCurrentPage(180)}
+              disabled={isRotating}
+              aria-label="Retourner la page de 180 degrés"
+              title="Retourner à l'endroit (180°)"
+              className="min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>180°</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRescanPage(safePageIndex)}
+              className="flex-1 min-h-[42px] px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#F46B7A]" />
               <span>Rescanner</span>
             </button>
           </div>
@@ -475,7 +567,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                   type="button"
                   onClick={handleExportPdf}
                   disabled={isExportingPdf}
-                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <FileText className="w-4 h-4" />
                   <span className="tabular-nums">
@@ -490,7 +582,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                   onClick={handleDownloadImages}
                   className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-[#00E676]" />
+                  <Download className="w-4 h-4 text-[#F46B7A]" />
                   <span>Image</span>
                 </button>
               </>
@@ -499,7 +591,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadImages}
-                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Exporter {settings.exportFormat.toUpperCase()}</span>
@@ -511,7 +603,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                   disabled={isExportingPdf}
                   className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <FileText className="w-4 h-4 text-[#00E676]" />
+                  <FileText className="w-4 h-4 text-[#F46B7A]" />
                   <span>PDF</span>
                 </button>
               </>
@@ -607,6 +699,17 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
           title="Format PNG"
           message="Les étiquettes intégrées ne sont prises en charge que pour les fichiers JPEG."
           onClose={() => setShowPngUnsupportedAlert(false)}
+        />
+      )}
+
+      {showRenameModal && (
+        <SaveDocumentDialog
+          title="Renommer le document"
+          defaultBaseName={doc.fileName.replace(/\.(pdf|jpe?g|png)$/i, '')}
+          extension={doc.format === 'pdf' ? 'pdf' : doc.format === 'png' ? 'png' : 'jpg'}
+          confirmLabel="Renommer"
+          onConfirm={handleRenameDocument}
+          onCancel={() => setShowRenameModal(false)}
         />
       )}
     </div>

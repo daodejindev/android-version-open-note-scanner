@@ -1,6 +1,6 @@
-# Open Note Scanner (Hors ligne / Android APK & PWA)
+# Open Scanner (Hors ligne / Android APK & PWA)
 
-Application de numérisation de documents sensibles (pièces d'identité, justificatifs, reçus, notes) fonctionnant **100 % hors ligne et en local**. Tous les traitements d'image, la détection des bords, le recadrage manuel et l'export PDF s'exécutent directement sur votre appareil, sans aucun envoi ni synchronisation vers Google ou des services tiers.
+Licence MIT — Application de numérisation de documents sensibles (pièces d'identité, justificatifs, reçus, notes) fonctionnant **100 % hors ligne et en local**. Tous les traitements d'image, la détection des bords, le recadrage manuel et l'export PDF s'exécutent directement sur votre appareil, sans aucun envoi ni synchronisation vers Google ou des services tiers.
 
 ---
 
@@ -130,6 +130,6 @@ npm run build   # Build de production TypeScript + Vite + PWA
 npm run lint    # Vérification ESLint
 ```
 
-## Licence
+## Licence & Copyright
 
-Distribué sous licence GNU General Public License v3 (`GPLv3.TXT` / `LICENSE.txt`).
+Open Scanner — Distribué sous **Licence MIT**.

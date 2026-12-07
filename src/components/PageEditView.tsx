@@ -15,8 +15,12 @@ import { resolveDocumentAspectRatio } from '../utils/geometry';
 import {
   detectPreviewDocument,
   processScannedImage,
-  sortPoints,
 } from '../utils/imageProcessor';
+import {
+  rotateCanvas,
+  rotateQuadCoords,
+  RotationDegrees,
+} from '../utils/rotateHelper';
 import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
 
@@ -264,28 +268,15 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
     setActiveTool(tool);
   };
 
-  const handleRotate90 = () => {
+  const handleRotate = (degrees: RotationDegrees) => {
     const src = sourceCanvasRef.current;
     if (!src) return;
     const oldW = src.width;
     const oldH = src.height;
-    const rotated = document.createElement('canvas');
-    rotated.width = oldH;
-    rotated.height = oldW;
-    const ctx = rotated.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-
-    ctx.translate(oldH, 0);
-    ctx.rotate(Math.PI / 2);
-    ctx.drawImage(src, 0, 0);
-    sourceCanvasRef.current = rotated;
+    sourceCanvasRef.current = rotateCanvas(src, degrees);
 
     if (quad) {
-      const rotatedPts = quad.map((pt) => ({
-        x: oldH - pt.y,
-        y: pt.x,
-      }));
-      setQuad(sortPoints(rotatedPts));
+      setQuad(rotateQuadCoords(quad, oldW, oldH, degrees));
     }
 
     setSourceVersion((v) => v + 1);
@@ -446,7 +437,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
             onClick={onRescan}
             className="min-h-[40px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Camera className="w-3.5 h-3.5 text-[#00E676]" />
+            <Camera className="w-3.5 h-3.5 text-[#F46B7A]" />
             <span>Rescanner</span>
           </button>
         </div>
@@ -493,8 +484,8 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                   {displayQuad && (
                     <polygon
                       points={displayQuad.map((p) => `${p.x},${p.y}`).join(' ')}
-                      fill="rgba(0, 230, 118, 0.16)"
-                      stroke="#00E676"
+                      fill="rgba(244, 107, 122, 0.16)"
+                      stroke="#F46B7A"
                       strokeWidth="2.5"
                     />
                   )}
@@ -516,8 +507,8 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                       <span
                         className={`w-7 h-7 rounded-full border-2 shadow-lg flex items-center justify-center transition-transform ${
                           draggingCorner === idx
-                            ? 'scale-125 bg-[#00E676] border-white'
-                            : 'bg-zinc-950/75 border-[#00E676]'
+                            ? 'scale-125 bg-[#F46B7A] border-white'
+                            : 'bg-zinc-950/75 border-[#F46B7A]'
                         }`}
                       >
                         <span className="w-2 h-2 rounded-full bg-white" />
@@ -554,7 +545,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
 
         {isSaving && (
           <div className="absolute inset-0 z-30 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3">
-            <div className="w-11 h-11 rounded-full border-4 border-[#00E676]/25 border-t-[#00E676] animate-spin" />
+            <div className="w-11 h-11 rounded-full border-4 border-[#F46B7A]/25 border-t-[#F46B7A] animate-spin" />
             <span className="text-xs font-medium text-zinc-200">
               Application OpenCV locale...
             </span>
@@ -574,7 +565,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                 onClick={() => handleSwitchTool('crop')}
                 className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   activeTool === 'crop'
-                    ? 'bg-zinc-800 text-[#00E676]'
+                    ? 'bg-zinc-800 text-[#F46B7A]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -586,7 +577,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                 onClick={() => handleSwitchTool('filter')}
                 className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                   activeTool === 'filter'
-                    ? 'bg-zinc-800 text-[#00E676]'
+                    ? 'bg-zinc-800 text-[#F46B7A]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -602,7 +593,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                   onClick={handleToggleWholeImage}
                   className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     quad
-                      ? 'bg-zinc-900 border-[#00E676]/50 text-[#00E676]'
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                       : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -635,7 +626,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                     onClick={() => setColorMode(true)}
                     className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                       colorMode
-                        ? 'bg-zinc-800 text-[#00E676]'
+                        ? 'bg-zinc-800 text-[#F46B7A]'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -647,7 +638,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                     onClick={() => setColorMode(false)}
                     className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       !colorMode
-                        ? 'bg-zinc-800 text-[#00E676]'
+                        ? 'bg-zinc-800 text-[#F46B7A]'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -661,7 +652,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
                   aria-pressed={filterMode}
                   className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     filterMode
-                      ? 'bg-zinc-900 border-[#00E676]/50 text-[#00E676]'
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                       : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -671,16 +662,27 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleRotate90}
-              aria-label="Pivoter de 90 degrés"
-              title="Pivoter 90°"
-              className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              <span>90°</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleRotate(90)}
+                aria-label="Pivoter de 90 degrés"
+                title="Pivoter 90°"
+                className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>90°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRotate(180)}
+                aria-label="Retourner de 180 degrés"
+                title="Retourner 180°"
+                className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>180°</span>
+              </button>
+            </div>
           </div>
 
           {/* Primary Save Row */}
@@ -696,7 +698,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
               type="button"
               onClick={handleSaveChanges}
               disabled={isSaving}
-              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#00E676] hover:bg-[#00C853] disabled:opacity-50 text-zinc-950 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Enregistrer les modifications</span>
