@@ -1,21 +1,16 @@
 Privacy Policy
 ==============
 
-[Claudemir Todo Bom](https://github.com/ctodobom) is the lead developer and maintainer of Open Note Scanner.
+Open Scanner is an offline-first document scanner designed for strict confidentiality.
 
-This document serves as an informative texts to users and prospective users of this app about the policies involved in the usage of the app.
+### Local-Only Processing
+All image processing (automatic border detection, perspective correction, sharpening, filters, rotation, and PDF assembly) runs 100% locally on your device using embedded OpenCV (WebAssembly) and `pdf-lib`. No documents, images, text, or metadata are ever transmitted to external servers.
 
-Any future changes on this policy will be stated here and inside the app.
+### No Network Access, Ads, or Telemetry
+- **Android APK**: Compiled without `INTERNET` or `ACCESS_NETWORK_STATE` permissions (`tools:node="remove"`), with Android cloud backup (`allowBackup`), data extraction rules, WebView cookies, autofill, geolocation, and Safe Browsing disabled.
+- **Web / PWA**: Enforces a strict Content Security Policy (`connect-src 'self'`, `object-src 'none'`) and contains zero analytics, advertising SDKs, or third-party cloud sync.
 
-### Collected Information
-Open Note Scanner only collects anonymous usage data, which is enabled by default, when download via your device play store **Google Play**, it can be disabled/enabled on the settings page of the app.
-
-### Google Play version specific
-Version on Google Play since version 1.0.36 does use the AdMob platform to show ads and also Google Play in-app purchase to get donations. Those libraries have specific privacy policies that can be read on the following links:
-
-[AdMob](https://www.google.com/policies/privacy/)
-[Google Play Services](https://support.google.com/admob/answer/6128543?hl=en)
-
-### Contact us
-
-If you have any question for the developer, you can check the [FAQ](https://github.com/ctodobom/OpenNoteScanner/blob/master/FAQ.md) section for answers.
+### Private App Storage
+- Scanned documents are saved exclusively in the application's private internal storage (`getFilesDir()` with `.nomedia` on Android, local IndexedDB in browser) and are never added to the device's photo gallery or MediaStore.
+- Uploaded images are re-encoded locally via HTML5 Canvas, stripping EXIF/GPS metadata.
+- You can permanently delete individual documents or wipe all stored scans in one tap from the app folder or Settings.

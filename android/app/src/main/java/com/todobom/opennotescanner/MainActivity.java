@@ -80,6 +80,7 @@ public class MainActivity extends BridgeActivity {
             CookieManager cookieManager = CookieManager.getInstance();
             cookieManager.setAcceptCookie(false);
             cookieManager.setAcceptThirdPartyCookies(webView, false);
+            webView.clearFormData();
 
             webView.addJavascriptInterface(
                 new LocalAppVaultBridge(),
@@ -88,9 +89,21 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @Override
+    public void onDestroy() {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().clearFormData();
+        }
+        super.onDestroy();
+    }
+
     private File getOrCreatePrivateAppFolder(String rawFolder) throws IOException {
         String safeFolder = sanitizeFolderName(rawFolder);
-        File appDir = new File(getFilesDir(), safeFolder);
+        File rootDir = getFilesDir().getCanonicalFile();
+        File appDir = new File(rootDir, safeFolder).getCanonicalFile();
+        if (!appDir.getPath().startsWith(rootDir.getPath() + File.separator)) {
+            throw new SecurityException("Invalid private folder path");
+        }
         if (!appDir.exists() && !appDir.mkdirs()) {
             throw new IOException("Unable to create private app directory");
         }
@@ -99,6 +112,16 @@ public class MainActivity extends BridgeActivity {
             noMedia.createNewFile();
         }
         return appDir;
+    }
+
+    private File resolveConfinedFile(File appDir, String rawFileName) throws IOException {
+        String safeName = sanitizeFileName(rawFileName);
+        File baseDir = appDir.getCanonicalFile();
+        File target = new File(baseDir, safeName).getCanonicalFile();
+        if (!target.getPath().startsWith(baseDir.getPath() + File.separator)) {
+            throw new SecurityException("Invalid file path outside private folder");
+        }
+        return target;
     }
 
     private boolean writeBytesToUri(Uri uri, byte[] bytes) {
@@ -163,9 +186,8 @@ public class MainActivity extends BridgeActivity {
         ) {
             try {
                 File appDir = getOrCreatePrivateAppFolder(rawFolder);
-                String safeName = sanitizeFileName(rawFileName);
+                File outFile = resolveConfinedFile(appDir, rawFileName);
                 byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
-                File outFile = new File(appDir, safeName);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     fos.write(bytes);
                     fos.flush();
@@ -180,8 +202,7 @@ public class MainActivity extends BridgeActivity {
         public boolean deleteFromAppFolder(String rawFolder, String rawFileName) {
             try {
                 File appDir = getOrCreatePrivateAppFolder(rawFolder);
-                String safeName = sanitizeFileName(rawFileName);
-                File target = new File(appDir, safeName);
+                File target = resolveConfinedFile(appDir, rawFileName);
                 return !target.exists() || target.delete();
             } catch (Exception e) {
                 return false;

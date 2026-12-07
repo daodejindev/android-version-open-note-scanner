@@ -55,6 +55,7 @@ export async function buildPdfBytesFromPages(
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(title || 'Open Scanner Document');
   pdfDoc.setCreator('Open Scanner (Local Offline)');
+  pdfDoc.setProducer('Open Scanner');
 
   const pxToPt = 0.75;
 

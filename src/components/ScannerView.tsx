@@ -17,6 +17,8 @@ import {
   FileText,
   ArrowLeft,
   Scan,
+  Focus,
+  Sparkles,
 } from 'lucide-react';
 import { AppSettings, Quad, ScannedDoc, ScannedPage } from '../types/scanner';
 import {
@@ -27,6 +29,7 @@ import {
 import {
   detectPreviewDocument,
   processScannedImage,
+  sharpenCanvasInPlace,
 } from '../utils/imageProcessor';
 import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
@@ -80,7 +83,21 @@ interface BatchPage {
   format: 'jpg' | 'png';
   colorMode: boolean;
   filterMode: boolean;
-  qrCode?: string;
+}
+
+interface ExtendedTrackCapabilities extends MediaTrackCapabilities {
+  torch?: boolean;
+  focusMode?: string[];
+  exposureMode?: string[];
+  whiteBalanceMode?: string[];
+}
+
+interface ExtendedConstraintSet extends MediaTrackConstraintSet {
+  torch?: boolean;
+  focusMode?: string;
+  exposureMode?: string;
+  whiteBalanceMode?: string;
+  pointsOfInterest?: Array<{ x: number; y: number }>;
 }
 
 function buildFallbackQuad(w: number, h: number): Quad {
@@ -124,6 +141,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [detectedQuad, setDetectedQuad] = useState<Quad | null>(null);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [cvReady, setCvReady] = useState(false);
+  const [isSharpened, setIsSharpened] = useState(false);
+  const [isPageVisible, setIsPageVisible] = useState(
+    typeof document !== 'undefined' ? !document.hidden : true
+  );
+  const [focusIndicator, setFocusIndicator] = useState<{
+    x: number;
+    y: number;
+    key: number;
+  } | null>(null);
 
   const [batchPages, setBatchPages] = useState<BatchPage[]>([]);
   const [pendingFinalize, setPendingFinalize] = useState<{
@@ -138,6 +164,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const processorBusyRef = useRef(false);
   const skipNextImageAutoDetectRef = useRef(false);
+  const isSharpenedRef = useRef(false);
+  isSharpenedRef.current = isSharpened;
+  const lastAutoFocusRef = useRef<{ ts: number; x: number; y: number }>({
+    ts: 0,
+    x: 0.5,
+    y: 0.5,
+  });
+  const focusIndicatorTimerRef = useRef<number | null>(null);
+  const focusRestoreTimerRef = useRef<number | null>(null);
   const autoDetectBorders = settings.autoDetectBorders;
   const autoDetectBordersRef = useRef(autoDetectBorders);
   autoDetectBordersRef.current = autoDetectBorders;
@@ -195,12 +230,114 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     });
   }, []);
 
+  useEffect(() => {
+    const handleVisibility = () => {
+      setIsPageVisible(!document.hidden);
+    };
+    const handlePageHide = () => setIsPageVisible(false);
+    const handlePageShow = () => setIsPageVisible(!document.hidden);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
+
   const shouldCameraBeActive =
-    sourceMode === 'camera' && !pendingFinalize && !isProcessing;
+    sourceMode === 'camera' &&
+    !pendingFinalize &&
+    !isProcessing &&
+    isPageVisible;
   const shouldCameraBeActiveRef = useRef(shouldCameraBeActive);
   shouldCameraBeActiveRef.current = shouldCameraBeActive;
 
+  const configureContinuousFocus = useCallback(async (track?: MediaStreamTrack) => {
+    if (!track) return;
+    try {
+      const caps = track.getCapabilities?.() as ExtendedTrackCapabilities | undefined;
+      if (!caps) return;
+      const adv: ExtendedConstraintSet = {};
+      if (caps.focusMode?.includes('continuous')) {
+        adv.focusMode = 'continuous';
+      }
+      if (caps.exposureMode?.includes('continuous')) {
+        adv.exposureMode = 'continuous';
+      }
+      if (caps.whiteBalanceMode?.includes('continuous')) {
+        adv.whiteBalanceMode = 'continuous';
+      }
+      if (Object.keys(adv).length > 0) {
+        await track.applyConstraints({ advanced: [adv] });
+      }
+    } catch {
+      // Device/browser does not support advanced focus constraints
+    }
+  }, []);
+
+  const triggerFocusAtPoint = useCallback(
+    async (nx: number, ny: number, showReticle: boolean) => {
+      const clampedX = Math.max(0.05, Math.min(0.95, nx));
+      const clampedY = Math.max(0.05, Math.min(0.95, ny));
+      lastAutoFocusRef.current = { ts: Date.now(), x: clampedX, y: clampedY };
+
+      if (showReticle) {
+        if (focusIndicatorTimerRef.current !== null) {
+          clearTimeout(focusIndicatorTimerRef.current);
+        }
+        setFocusIndicator({ x: clampedX, y: clampedY, key: Date.now() });
+        focusIndicatorTimerRef.current = window.setTimeout(() => {
+          setFocusIndicator(null);
+        }, 900);
+      }
+
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (!track) return;
+      try {
+        const caps = track.getCapabilities?.() as ExtendedTrackCapabilities | undefined;
+        const adv: ExtendedConstraintSet = {
+          pointsOfInterest: [{ x: clampedX, y: clampedY }],
+        };
+        if (caps?.focusMode?.includes('single-shot')) {
+          adv.focusMode = 'single-shot';
+        } else if (caps?.focusMode?.includes('continuous')) {
+          adv.focusMode = 'continuous';
+        }
+        await track.applyConstraints({ advanced: [adv] });
+
+        if (
+          caps?.focusMode?.includes('single-shot') &&
+          caps?.focusMode?.includes('continuous')
+        ) {
+          if (focusRestoreTimerRef.current !== null) {
+            clearTimeout(focusRestoreTimerRef.current);
+          }
+          focusRestoreTimerRef.current = window.setTimeout(() => {
+            if (shouldCameraBeActiveRef.current) {
+              configureContinuousFocus(streamRef.current?.getVideoTracks()[0]);
+            }
+          }, 950);
+        }
+      } catch {
+        // Ignore unsupported pointsOfInterest / focusMode constraints
+      }
+    },
+    [configureContinuousFocus]
+  );
+
   const stopCamera = useCallback(() => {
+    if (focusIndicatorTimerRef.current !== null) {
+      clearTimeout(focusIndicatorTimerRef.current);
+      focusIndicatorTimerRef.current = null;
+    }
+    if (focusRestoreTimerRef.current !== null) {
+      clearTimeout(focusRestoreTimerRef.current);
+      focusRestoreTimerRef.current = null;
+    }
+    setFocusIndicator(null);
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -218,19 +355,33 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 2560, min: 1280 },
+            height: { ideal: 1440, min: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+      }
       if (!shouldCameraBeActiveRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      configureContinuousFocus(track);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -246,7 +397,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         );
       }
     }
-  }, [recomputeViewBox]);
+  }, [configureContinuousFocus, recomputeViewBox]);
 
   useEffect(() => {
     if (shouldCameraBeActive) {
@@ -294,6 +445,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       return;
     }
 
+      let cancelled = false;
+    isSharpenedRef.current = false;
+    setIsSharpened(false);
+
     if (!autoDetectBordersRef.current) {
       setDetectedQuad(null);
       return;
@@ -310,22 +465,38 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         setDetectedQuad(result.quad);
       } else {
         setDetectedQuad(buildFallbackQuad(canvas.width, canvas.height));
-        onToast('Bords non détectés — ajustez les 4 coins manuellement');
+        sharpenCanvasInPlace(canvas, 0.85)
+          .then((applied) => {
+            if (!cancelled && applied) {
+              isSharpenedRef.current = true;
+              setIsSharpened(true);
+              onToast('Bords non détectés — netteté de l’image améliorée');
+            }
+          })
+          .catch(() => {
+            if (!cancelled) {
+              onToast('Bords non détectés — ajustez les 4 coins manuellement');
+            }
+          });
       }
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [sourceMode, loadedImage, docAspectRatio, cvReady, recomputeViewBox, onToast]);
 
   const processCurrentCanvasToPage = useCallback(
     async (
       srcCanvas: HTMLCanvasElement,
-      quad: Quad | null,
-      qrCode?: string
+      quad: Quad | null
     ): Promise<BatchPage> => {
       const processed = await processScannedImage(srcCanvas, quad, {
         colorMode,
         filterMode,
         bugRotate: settings.bugRotate,
         savePng: saveAsPng,
+        sharpen: isSharpenedRef.current ? 'none' : 'auto',
       });
 
       let sourceCanvasForOriginal = srcCanvas;
@@ -357,7 +528,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         format: saveAsPng ? 'png' : 'jpg',
         colorMode,
         filterMode,
-        qrCode,
       };
     },
     [colorMode, filterMode, settings.bugRotate, saveAsPng]
@@ -383,7 +553,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           height: p.height,
           colorMode: p.colorMode,
           filterMode: p.filterMode,
-          qrCode: p.qrCode,
         }));
 
         const isPdf = settings.exportFormat === 'pdf';
@@ -413,7 +582,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           totalPages: scannedPages.length,
           tags: [],
           userComment: 'Generated using Open Scanner',
-          qrCode: firstPage.qrCode,
           colorMode: firstPage.colorMode,
           filterMode: firstPage.filterMode,
         };
@@ -492,11 +660,35 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             docAspectRatio
           );
           setDetectedQuad(det.quad);
+
+          const now = Date.now();
+          const sharpness = det.sharpness ?? 100;
+          if (det.quad) {
+            const cx =
+              (det.quad[0].x + det.quad[1].x + det.quad[2].x + det.quad[3].x) /
+              (4 * video.videoWidth);
+            const cy =
+              (det.quad[0].y + det.quad[1].y + det.quad[2].y + det.quad[3].y) /
+              (4 * video.videoHeight);
+            const moved = Math.hypot(
+              cx - lastAutoFocusRef.current.x,
+              cy - lastAutoFocusRef.current.y
+            );
+            if (
+              now - lastAutoFocusRef.current.ts > 2200 &&
+              (moved > 0.12 || sharpness < 48)
+            ) {
+              triggerFocusAtPoint(cx, cy, false);
+            }
+          } else if (
+            sharpness < 35 &&
+            now - lastAutoFocusRef.current.ts > 2600
+          ) {
+            triggerFocusAtPoint(0.5, 0.5, false);
+          }
         }
       } finally {
-        if (!isProcessing) {
-          processorBusyRef.current = false;
-        }
+        processorBusyRef.current = false;
       }
     }, 360);
 
@@ -510,6 +702,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     isProcessing,
     pendingFinalize,
     recomputeViewBox,
+    triggerFocusAtPoint,
   ]);
 
   const handleToggleFlash = async () => {
@@ -552,8 +745,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       const snap = document.createElement('canvas');
       snap.width = video.videoWidth;
       snap.height = video.videoHeight;
-      snap.getContext('2d')!.drawImage(video, 0, 0);
-      loadSampleOrFile(snap.toDataURL('image/png'));
+      const sCtx = snap.getContext('2d');
+      if (sCtx) {
+        sCtx.drawImage(video, 0, 0);
+        const dataUrl = snap.toDataURL('image/png');
+        snap.width = 0;
+        snap.height = 0;
+        loadSampleOrFile(dataUrl);
+      }
     } else {
       onToast('Importez une photo ou utilisez un exemple pour scanner');
     }
@@ -572,6 +771,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(nextPages);
       setLoadedImage(null);
       setDetectedQuad(null);
+      isSharpenedRef.current = false;
+      setIsSharpened(false);
       setSourceMode('camera');
       onToast(
         `Page ${nextPages.length} ajoutée — capturez la page ${nextPages.length + 1}`
@@ -605,7 +806,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           height: page.height,
           colorMode: page.colorMode,
           filterMode: page.filterMode,
-          qrCode: page.qrCode,
         };
         const updatedPages = [...targetDoc.pages];
         updatedPages[pageIndex] = newPage;
@@ -630,6 +830,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         };
         setLoadedImage(null);
         setDetectedQuad(null);
+        isSharpenedRef.current = false;
+        setIsSharpened(false);
         setSourceMode('camera');
         setIsProcessing(false);
         await onReplaceRescannedDoc(updatedDoc);
@@ -641,6 +843,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(allPages);
       setLoadedImage(null);
       setDetectedQuad(null);
+      isSharpenedRef.current = false;
+      setIsSharpened(false);
       setSourceMode('camera');
       setIsProcessing(false);
       startFinalizePages(allPages);
@@ -666,7 +870,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   };
 
-  const handleRedetectEdges = () => {
+  const handleRedetectEdges = async () => {
     const canvas = imageCanvasRef.current;
     if (!canvas) return;
     if (!cvReady) {
@@ -684,8 +888,68 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       onToast('Bords détectés automatiquement');
     } else {
       setDetectedQuad(buildFallbackQuad(canvas.width, canvas.height));
+      if (!isSharpenedRef.current) {
+        const applied = await sharpenCanvasInPlace(canvas, 0.85);
+        if (applied) {
+          isSharpenedRef.current = true;
+          setIsSharpened(true);
+          onToast('Aucun bord trouvé — netteté améliorée automatiquement');
+          return;
+        }
+      }
       onToast('Aucun bord trouvé — ajustez le cadre manuellement');
     }
+  };
+
+  const handleManualSharpen = async () => {
+    const canvas = imageCanvasRef.current;
+    if (!canvas || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      const applied = await sharpenCanvasInPlace(canvas, 0.75);
+      if (applied) {
+        isSharpenedRef.current = true;
+        setIsSharpened(true);
+        onToast('Netteté de l’image renforcée');
+      }
+    } catch {
+      onToast('Impossible d’améliorer la netteté');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleManualRefocus = () => {
+    if (sourceMode !== 'camera' || cameraError) return;
+    if (detectedQuad && viewBox.srcWidth > 0 && viewBox.srcHeight > 0) {
+      const cx =
+        (detectedQuad[0].x + detectedQuad[1].x + detectedQuad[2].x + detectedQuad[3].x) /
+        (4 * viewBox.srcWidth);
+      const cy =
+        (detectedQuad[0].y + detectedQuad[1].y + detectedQuad[2].y + detectedQuad[3].y) /
+        (4 * viewBox.srcHeight);
+      triggerFocusAtPoint(cx, cy, true);
+    } else {
+      triggerFocusAtPoint(0.5, 0.5, true);
+    }
+  };
+
+  const handleViewfinderTap = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (
+      sourceMode !== 'camera' ||
+      cameraError ||
+      viewBox.width <= 0 ||
+      viewBox.height <= 0 ||
+      !containerRef.current
+    ) {
+      return;
+    }
+    const rect = containerRef.current.getBoundingClientRect();
+    const localX = e.clientX - rect.left - viewBox.offsetX;
+    const localY = e.clientY - rect.top - viewBox.offsetY;
+    const nx = localX / viewBox.width;
+    const ny = localY / viewBox.height;
+    triggerFocusAtPoint(nx, ny, true);
   };
 
   const handleToggleAutoDetectBorders = () => {
@@ -840,19 +1104,30 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
           <div className="flex items-center gap-1 shrink-0">
             {sourceMode === 'camera' && !cameraError && (
-              <button
-                type="button"
-                onClick={handleToggleFlash}
-                title="Flash"
-                aria-label="Activer ou désactiver le flash"
-                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                  flashMode
-                    ? 'bg-[#F46B7A]/20 text-[#F46B7A]'
-                    : 'text-zinc-300 hover:bg-white/10'
-                }`}
-              >
-                <Zap className="w-5 h-5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleManualRefocus}
+                  title="Faire la mise au point"
+                  aria-label="Faire la mise au point sur le document"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-zinc-300 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Focus className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleFlash}
+                  title="Flash"
+                  aria-label="Activer ou désactiver le flash"
+                  className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    flashMode
+                      ? 'bg-[#F46B7A]/20 text-[#F46B7A]'
+                      : 'text-zinc-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Zap className="w-5 h-5" />
+                </button>
+              </>
             )}
 
             <button
@@ -872,6 +1147,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       <div
         ref={containerRef}
         className="relative flex-1 min-h-0 overflow-hidden bg-black"
+        onClick={handleViewfinderTap}
         onPointerMove={handleCornerPointerMove}
         onPointerUp={() => setDraggingCorner(null)}
         onPointerCancel={() => setDraggingCorner(null)}
@@ -995,6 +1271,17 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 />
               )}
             </svg>
+
+            {sourceMode === 'camera' && focusIndicator && (
+              <div
+                key={focusIndicator.key}
+                className="absolute w-14 h-14 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#F46B7A] shadow-lg pointer-events-none animate-pulse"
+                style={{
+                  left: `${focusIndicator.x * 100}%`,
+                  top: `${focusIndicator.y * 100}%`,
+                }}
+              />
+            )}
 
             {hotArea && sourceMode === 'camera' && (
               <>
@@ -1193,6 +1480,20 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={handleManualSharpen}
+                  title="Améliorer la netteté de l'image"
+                  aria-pressed={isSharpened}
+                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                    isSharpened
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                      : 'bg-zinc-900 border-white/10 text-zinc-200 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Netteté</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleRotateCapturedImage(90)}
                   aria-label="Pivoter de 90 degrés"
                   title="Pivoter de 90°"
@@ -1282,6 +1583,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => {
                   setLoadedImage(null);
                   setDetectedQuad(null);
+                  isSharpenedRef.current = false;
+                  setIsSharpened(false);
                   setSourceMode('camera');
                 }}
                 aria-label="Annuler cette capture"

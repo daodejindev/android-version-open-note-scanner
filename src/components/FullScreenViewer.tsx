@@ -283,7 +283,9 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     const delta = e.deltaY < 0 ? 0.25 : -0.25;
     setScale((prev) => {
       const next = Math.min(5, Math.max(1, Number((prev + delta).toFixed(2))));

@@ -50,15 +50,83 @@ export function loadSettings(): AppSettings {
       parsed.exportFormat === 'png'
         ? parsed.exportFormat
         : 'pdf';
+    const validFormats = new Set(['0', '1.4142', '1.5455', '1.2941', '0.0001']);
+    const documentPageFormat =
+      typeof parsed.documentPageFormat === 'string' &&
+      validFormats.has(parsed.documentPageFormat)
+        ? parsed.documentPageFormat
+        : DEFAULT_SETTINGS.documentPageFormat;
+    const rawFolder =
+      typeof parsed.storageFolder === 'string'
+        ? parsed.storageFolder.trim().replace(/[^a-zA-Z0-9._-]/g, '_')
+        : '';
+    const storageFolder =
+      rawFolder && rawFolder !== '.' && rawFolder !== '..'
+        ? rawFolder
+        : DEFAULT_SETTINGS.storageFolder;
+
     return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      autoDetectBorders: parsed.autoDetectBorders ?? true,
+      autoDetectBorders:
+        typeof parsed.autoDetectBorders === 'boolean'
+          ? parsed.autoDetectBorders
+          : DEFAULT_SETTINGS.autoDetectBorders,
+      matchAspect:
+        typeof parsed.matchAspect === 'boolean'
+          ? parsed.matchAspect
+          : DEFAULT_SETTINGS.matchAspect,
+      documentPageFormat,
+      customPageFormatWidth:
+        typeof parsed.customPageFormatWidth === 'number' &&
+        Number.isFinite(parsed.customPageFormatWidth) &&
+        parsed.customPageFormatWidth >= 0
+          ? parsed.customPageFormatWidth
+          : 0,
+      customPageFormatHeight:
+        typeof parsed.customPageFormatHeight === 'number' &&
+        Number.isFinite(parsed.customPageFormatHeight) &&
+        parsed.customPageFormatHeight >= 0
+          ? parsed.customPageFormatHeight
+          : 0,
       exportFormat,
       savePng: exportFormat === 'png',
+      bugRotate:
+        typeof parsed.bugRotate === 'boolean'
+          ? parsed.bugRotate
+          : DEFAULT_SETTINGS.bugRotate,
+      storageFolder,
+      customScanTopic:
+        typeof parsed.customScanTopic === 'boolean'
+          ? parsed.customScanTopic
+          : DEFAULT_SETTINGS.customScanTopic,
       tags: {
-        ...DEFAULT_SETTINGS.tags,
-        ...(parsed.tags ?? {}),
+        rocket:
+          typeof parsed.tags?.rocket === 'string'
+            ? parsed.tags.rocket
+            : DEFAULT_SETTINGS.tags.rocket,
+        gift:
+          typeof parsed.tags?.gift === 'string'
+            ? parsed.tags.gift
+            : DEFAULT_SETTINGS.tags.gift,
+        tv:
+          typeof parsed.tags?.tv === 'string'
+            ? parsed.tags.tv
+            : DEFAULT_SETTINGS.tags.tv,
+        bell:
+          typeof parsed.tags?.bell === 'string'
+            ? parsed.tags.bell
+            : DEFAULT_SETTINGS.tags.bell,
+        game:
+          typeof parsed.tags?.game === 'string'
+            ? parsed.tags.game
+            : DEFAULT_SETTINGS.tags.game,
+        star:
+          typeof parsed.tags?.star === 'string'
+            ? parsed.tags.star
+            : DEFAULT_SETTINGS.tags.star,
+        magnet:
+          typeof parsed.tags?.magnet === 'string'
+            ? parsed.tags.magnet
+            : DEFAULT_SETTINGS.tags.magnet,
       },
     };
   } catch {

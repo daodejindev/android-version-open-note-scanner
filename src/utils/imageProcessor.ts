@@ -6,6 +6,7 @@ export interface DetectionResult {
   quad: Quad | null;
   scaledWidth: number;
   scaledHeight: number;
+  sharpness?: number;
 }
 
 const COLOR_GAIN = 1.5;
@@ -72,39 +73,16 @@ function insideHotArea(
  * Downscales source canvas/video frame to height=500 and detects document quadrilateral
  * using local OpenCV (cvtColor, GaussianBlur, Canny, dilate, findContours, convexHull, approxPolyDP).
  */
-export function detectPreviewDocument(
-  source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
-  srcWidth: number,
-  srcHeight: number,
+function findBestQuadInEdgeSource(
+  cv: OpenCV,
+  edgeInputGray: InstanceType<OpenCV['Mat']>,
+  cannyLow: number,
+  cannyHigh: number,
+  targetW: number,
+  targetH: number,
+  ratio: number,
   documentAspectRatio: number
-): DetectionResult {
-  if (srcWidth <= 0 || srcHeight <= 0) {
-    return { quad: null, scaledWidth: 0, scaledHeight: 0 };
-  }
-
-  const cv = getOpenCVSync();
-  if (!cv) {
-    return { quad: null, scaledWidth: srcWidth, scaledHeight: srcHeight };
-  }
-
-  const targetH = 500;
-  const ratio = srcHeight / targetH;
-  const targetW = Math.max(1, Math.round(srcWidth / ratio));
-
-  const workCanvas = document.createElement('canvas');
-  workCanvas.width = targetW;
-  workCanvas.height = targetH;
-  const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) {
-    return { quad: null, scaledWidth: srcWidth, scaledHeight: srcHeight };
-  }
-
-  ctx.drawImage(source, 0, 0, targetW, targetH);
-  const imgData = ctx.getImageData(0, 0, targetW, targetH);
-
-  const srcMat = cv.matFromImageData(imgData);
-  const gray = new cv.Mat();
-  const blurred = new cv.Mat();
+): Quad | null {
   const edges = new cv.Mat();
   const dilated = new cv.Mat();
   const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
@@ -112,9 +90,7 @@ export function detectPreviewDocument(
   const hierarchy = new cv.Mat();
 
   try {
-    cv.cvtColor(srcMat, gray, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
-    cv.Canny(blurred, edges, 60, 160);
+    cv.Canny(edgeInputGray, edges, cannyLow, cannyHigh);
     cv.dilate(edges, dilated, kernel);
     cv.findContours(
       dilated,
@@ -143,7 +119,6 @@ export function detectPreviewDocument(
       const approx = new cv.Mat();
       const hullApprox = new cv.Mat();
       try {
-        // First try direct polygon approximation on contour (matching ImageProcessor.java)
         const peri = cv.arcLength(c, true);
         cv.approxPolyDP(c, approx, 0.02 * peri, true);
 
@@ -171,17 +146,12 @@ export function detectPreviewDocument(
           }
           const sorted = sortPoints(pts);
           if (insideHotArea(sorted, targetW, targetH, documentAspectRatio)) {
-            const fullQuad: Quad = [
+            return [
               { x: sorted[0].x * ratio, y: sorted[0].y * ratio },
               { x: sorted[1].x * ratio, y: sorted[1].y * ratio },
               { x: sorted[2].x * ratio, y: sorted[2].y * ratio },
               { x: sorted[3].x * ratio, y: sorted[3].y * ratio },
             ];
-            return {
-              quad: fullQuad,
-              scaledWidth: srcWidth,
-              scaledHeight: srcHeight,
-            };
           }
         }
       } finally {
@@ -192,9 +162,6 @@ export function detectPreviewDocument(
       }
     }
   } finally {
-    srcMat.delete();
-    gray.delete();
-    blurred.delete();
     edges.delete();
     dilated.delete();
     kernel.delete();
@@ -202,7 +169,162 @@ export function detectPreviewDocument(
     hierarchy.delete();
   }
 
-  return { quad: null, scaledWidth: srcWidth, scaledHeight: srcHeight };
+  return null;
+}
+
+function computeLaplacianSharpness(
+  cv: OpenCV,
+  grayMat: InstanceType<OpenCV['Mat']>
+): number {
+  const lap = new cv.Mat();
+  const mean = new cv.Mat();
+  const stddev = new cv.Mat();
+  try {
+    cv.Laplacian(grayMat, lap, cv.CV_64F);
+    cv.meanStdDev(lap, mean, stddev);
+    const sd = stddev.data64F[0] || 0;
+    return sd * sd;
+  } catch {
+    return 0;
+  } finally {
+    lap.delete();
+    mean.delete();
+    stddev.delete();
+  }
+}
+
+/**
+ * Downscales source canvas/video frame to height=500 and detects document quadrilateral
+ * using local OpenCV (with a sharpened second pass if the initial pass misses soft borders).
+ */
+export function detectPreviewDocument(
+  source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
+  srcWidth: number,
+  srcHeight: number,
+  documentAspectRatio: number
+): DetectionResult {
+  if (srcWidth <= 0 || srcHeight <= 0) {
+    return { quad: null, scaledWidth: 0, scaledHeight: 0, sharpness: 0 };
+  }
+
+  const cv = getOpenCVSync();
+  if (!cv) {
+    return { quad: null, scaledWidth: srcWidth, scaledHeight: srcHeight, sharpness: 0 };
+  }
+
+  const targetH = 500;
+  const ratio = srcHeight / targetH;
+  const targetW = Math.max(1, Math.round(srcWidth / ratio));
+
+  const workCanvas = document.createElement('canvas');
+  workCanvas.width = targetW;
+  workCanvas.height = targetH;
+  const ctx = workCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    return { quad: null, scaledWidth: srcWidth, scaledHeight: srcHeight, sharpness: 0 };
+  }
+
+  ctx.drawImage(source, 0, 0, targetW, targetH);
+  const imgData = ctx.getImageData(0, 0, targetW, targetH);
+
+  const srcMat = cv.matFromImageData(imgData);
+  const gray = new cv.Mat();
+  const blurred = new cv.Mat();
+  const sharpenedGray = new cv.Mat();
+
+  try {
+    cv.cvtColor(srcMat, gray, cv.COLOR_RGBA2GRAY);
+    const sharpness = computeLaplacianSharpness(cv, gray);
+
+    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+    let quad = findBestQuadInEdgeSource(
+      cv,
+      blurred,
+      60,
+      160,
+      targetW,
+      targetH,
+      ratio,
+      documentAspectRatio
+    );
+
+    // Fallback pass on locally sharpened grayscale for soft/low-contrast edges
+    if (!quad) {
+      cv.addWeighted(gray, 1.85, blurred, -0.85, 0, sharpenedGray);
+      quad = findBestQuadInEdgeSource(
+        cv,
+        sharpenedGray,
+        42,
+        125,
+        targetW,
+        targetH,
+        ratio,
+        documentAspectRatio
+      );
+    }
+
+    return {
+      quad,
+      scaledWidth: srcWidth,
+      scaledHeight: srcHeight,
+      sharpness,
+    };
+  } finally {
+    srcMat.delete();
+    gray.delete();
+    blurred.delete();
+    sharpenedGray.delete();
+  }
+}
+
+/**
+ * Local OpenCV unsharp-mask + subtle micro-contrast boost to improve text & detail clarity.
+ */
+export function sharpenDocumentMat(
+  cv: OpenCV,
+  rgbaMat: InstanceType<OpenCV['Mat']>,
+  amount = 0.85,
+  sigma = 1.25
+): void {
+  const blurred = new cv.Mat();
+  const sharp = new cv.Mat();
+  try {
+    cv.GaussianBlur(rgbaMat, blurred, new cv.Size(0, 0), sigma);
+    cv.addWeighted(rgbaMat, 1 + amount, blurred, -amount, 0, sharp);
+    sharp.convertTo(rgbaMat, -1, 1.05, -3);
+  } finally {
+    blurred.delete();
+    sharp.delete();
+  }
+}
+
+/**
+ * Applies local OpenCV sharpening directly onto an HTMLCanvasElement (in-place).
+ * Used immediately when border detection fails so the user sees a clearer image right away.
+ */
+export async function sharpenCanvasInPlace(
+  canvas: HTMLCanvasElement,
+  amount = 0.85
+): Promise<boolean> {
+  if (canvas.width <= 0 || canvas.height <= 0) return false;
+  const cv = await ensureOpenCV();
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const mat = cv.matFromImageData(imgData);
+  try {
+    sharpenDocumentMat(cv, mat, amount, 1.25);
+    const outImg = new ImageData(
+      new Uint8ClampedArray(mat.data),
+      mat.cols,
+      mat.rows
+    );
+    ctx.putImageData(outImg, 0, 0);
+    return true;
+  } finally {
+    mat.delete();
+  }
 }
 
 /**
@@ -400,6 +522,7 @@ export async function processScannedImage(
     filterMode: boolean;
     bugRotate: boolean;
     savePng: boolean;
+    sharpen?: 'auto' | 'always' | 'none';
   }
 ): Promise<{
   dataUrl: string;
@@ -434,6 +557,11 @@ export async function processScannedImage(
       const warped = fourPointTransformMat(cv, workingMat, quad);
       workingMat.delete();
       workingMat = warped;
+    }
+
+    const sharpenMode = options.sharpen ?? 'auto';
+    if (sharpenMode === 'always' || (sharpenMode === 'auto' && !quad)) {
+      sharpenDocumentMat(cv, workingMat, 0.85, 1.25);
     }
 
     enhanceDocumentMat(cv, workingMat, options.colorMode, options.filterMode);
