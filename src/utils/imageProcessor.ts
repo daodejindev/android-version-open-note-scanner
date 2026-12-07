@@ -1,4 +1,3 @@
-import jsQR from 'jsqr';
 import { Point, Quad } from '../types/scanner';
 import { getHotArea } from './geometry';
 import { ensureOpenCV, getOpenCVSync, OpenCV } from './opencvLoader';
@@ -11,66 +10,6 @@ export interface DetectionResult {
 
 const COLOR_GAIN = 1.5;
 const COLOR_THRESH = 110;
-
-const pageHistory = new Map<string, number>();
-
-export function checkQRHistory(qrCode: string): boolean {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const lastSeen = pageHistory.get(qrCode);
-  return !(lastSeen !== undefined && lastSeen > nowSec - 15);
-}
-
-export function recordQRHistory(qrCode: string): void {
-  pageHistory.set(qrCode, Math.floor(Date.now() / 1000));
-}
-
-export function detectTemplateQR(
-  imageData: ImageData,
-  bugRotate: boolean
-): string | null {
-  const w = imageData.width;
-  const h = imageData.height;
-
-  // Check top-right or bottom-left quadrant first (matching OpenNoteScanner template QR location),
-  // then fall back to full frame if needed
-  const regionW = Math.max(1, Math.floor(w / 2));
-  const regionH = Math.max(1, Math.floor(h / 2));
-  const startX = bugRotate ? 0 : w - regionW;
-  const startY = bugRotate ? h - regionH : 0;
-
-  const sub = extractSubRegion(imageData, startX, startY, regionW, regionH);
-  const subCode = jsQR(sub.data, sub.width, sub.height, {
-    inversionAttempts: 'dontInvert',
-  });
-  if (subCode && /^P.. V.. S[0-9]+/.test(subCode.data) && checkQRHistory(subCode.data)) {
-    return subCode.data;
-  }
-
-  const fullCode = jsQR(imageData.data, w, h, {
-    inversionAttempts: 'dontInvert',
-  });
-  if (fullCode && /^P.. V.. S[0-9]+/.test(fullCode.data) && checkQRHistory(fullCode.data)) {
-    return fullCode.data;
-  }
-
-  return null;
-}
-
-function extractSubRegion(
-  src: ImageData,
-  sx: number,
-  sy: number,
-  sw: number,
-  sh: number
-): ImageData {
-  const out = new Uint8ClampedArray(sw * sh * 4);
-  for (let y = 0; y < sh; y++) {
-    const srcRow = ((sy + y) * src.width + sx) * 4;
-    const dstRow = y * sw * 4;
-    out.set(src.data.subarray(srcRow, srcRow + sw * 4), dstRow);
-  }
-  return new ImageData(out, sw, sh);
-}
 
 /**
  * Sorts 4 corner points into [TL, TR, BR, BL] matching ImageProcessor.sortPoints

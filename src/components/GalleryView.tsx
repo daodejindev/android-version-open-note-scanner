@@ -154,6 +154,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   };
 
   const handleExportSelectedImages = async () => {
+    if (settings.exportFormat === 'pdf') return;
     if (selectedDocs.length === 0) {
       setSelectionMode(true);
       onToast('Sélectionnez le document à exporter');
@@ -389,28 +390,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             ) : (
               <>
                 {settings.exportFormat === 'pdf' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleExportSelectedPdf}
-                      disabled={isExportingPdf}
-                      className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <FileText className="w-4 h-4" />
-                      <span className="tabular-nums">
-                        Exporter PDF ({selectedDocs.length})
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleExportSelectedImages}
-                      className="min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 text-[#C93B4B]" />
-                      <span className="hidden sm:inline">Image</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={handleExportSelectedPdf}
+                    disabled={isExportingPdf}
+                    className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span className="tabular-nums">
+                      Exporter PDF ({selectedDocs.length})
+                    </span>
+                  </button>
                 ) : (
                   <>
                     <button

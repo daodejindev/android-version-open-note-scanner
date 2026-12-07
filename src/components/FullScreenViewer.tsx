@@ -144,7 +144,10 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     onToast('Étiquettes mises à jour');
   };
 
+  const allowImageExport = settings.exportFormat !== 'pdf';
+
   const handleDownloadImages = async () => {
+    if (!allowImageExport) return;
     const targetImageFormat =
       settings.exportFormat === 'png' || settings.exportFormat === 'jpeg'
         ? settings.exportFormat
@@ -341,7 +344,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
     }
   };
 
-  const preferPdf = doc.format === 'pdf' || settings.exportFormat === 'pdf';
+  const showPdfOnly = settings.exportFormat === 'pdf';
 
   return (
     <div className="h-dvh bg-zinc-950 text-white flex flex-col overflow-hidden">
@@ -561,31 +564,20 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
 
           {/* Primary Export & Delete Row (Strictly THIS document) */}
           <div className="flex items-center gap-2">
-            {preferPdf ? (
-              <>
-                <button
-                  type="button"
-                  onClick={handleExportPdf}
-                  disabled={isExportingPdf}
-                  className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span className="tabular-nums">
-                    {pages.length > 1
-                      ? `Exporter PDF (${pages.length} p.)`
-                      : 'Exporter PDF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadImages}
-                  className="min-h-[48px] px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-100 text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4 text-[#F46B7A]" />
-                  <span>Image</span>
-                </button>
-              </>
+            {showPdfOnly ? (
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={isExportingPdf}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span className="tabular-nums">
+                  {pages.length > 1
+                    ? `Exporter PDF (${pages.length} p.)`
+                    : 'Exporter PDF'}
+                </span>
+              </button>
             ) : (
               <>
                 <button

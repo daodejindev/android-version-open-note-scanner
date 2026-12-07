@@ -264,7 +264,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <ul className="list-disc pl-5 space-y-1 text-slate-600">
             <li>OpenCV (WebAssembly) local : détection Canny et redressement 4 points</li>
             <li>Seuillage adaptatif et amélioration du contraste sur l&apos;appareil</li>
-            <li>Détection QR locale (jsQR) et assemblage PDF local (pdf-lib)</li>
+            <li>Rotation 90° / 180° et assemblage PDF multi-pages local (pdf-lib)</li>
             <li>Stockage dans le dossier privé de l&apos;app (hors galerie, sans SDK tiers ni cloud)</li>
           </ul>
         </section>

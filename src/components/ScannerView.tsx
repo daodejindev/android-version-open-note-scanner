@@ -4,7 +4,6 @@ import {
   Palette,
   SlidersHorizontal,
   Zap,
-  FileSearch,
   Settings as SettingsIcon,
   Upload,
   Camera,
@@ -27,9 +26,7 @@ import {
 } from '../utils/geometry';
 import {
   detectPreviewDocument,
-  detectTemplateQR,
   processScannedImage,
-  recordQRHistory,
 } from '../utils/imageProcessor';
 import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
@@ -116,7 +113,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [filterMode, setFilterMode] = useState(
     rescanExistingPage ? rescanExistingPage.filterMode : false
   );
-  const [autoMode, setAutoMode] = useState(false);
   const [flashMode, setFlashMode] = useState(false);
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -199,6 +195,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     });
   }, []);
 
+  const shouldCameraBeActive =
+    sourceMode === 'camera' && !pendingFinalize && !isProcessing;
+  const shouldCameraBeActiveRef = useRef(shouldCameraBeActive);
+  shouldCameraBeActiveRef.current = shouldCameraBeActive;
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
   const startCamera = useCallback(async () => {
     setCameraError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -215,6 +226,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         },
         audio: false,
       });
+      if (!shouldCameraBeActiveRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -225,27 +240,22 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         );
       }
     } catch {
-      setCameraError(
-        'Accès caméra indisponible. Importez une image ou testez un exemple ci-dessous.'
-      );
+      if (shouldCameraBeActiveRef.current) {
+        setCameraError(
+          'Accès caméra indisponible. Importez une image ou testez un exemple ci-dessous.'
+        );
+      }
     }
   }, [recomputeViewBox]);
 
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
-    if (sourceMode === 'camera') {
+    if (shouldCameraBeActive) {
       startCamera();
     } else {
       stopCamera();
     }
     return () => stopCamera();
-  }, [sourceMode, startCamera, stopCamera]);
+  }, [shouldCameraBeActive, startCamera, stopCamera]);
 
   useEffect(() => {
     const recomputeCurrent = () => {
@@ -453,7 +463,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   );
 
   useEffect(() => {
-    if (sourceMode !== 'camera' || cameraError || !cvReady) return;
+    if (!shouldCameraBeActive || cameraError || !cvReady) return;
     if (!autoDetectBorders) {
       setDetectedQuad(null);
     }
@@ -474,7 +484,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       processorBusyRef.current = true;
       try {
         recomputeViewBox(video.videoWidth, video.videoHeight);
-        let nextQuad: Quad | null = null;
         if (autoDetectBorders) {
           const det = detectPreviewDocument(
             video,
@@ -482,41 +491,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             video.videoHeight,
             docAspectRatio
           );
-          nextQuad = det.quad;
           setDetectedQuad(det.quad);
-        }
-
-        if (autoMode && (nextQuad || !autoDetectBorders)) {
-          const qrCanvas = document.createElement('canvas');
-          const scale = Math.min(1, 720 / video.videoHeight);
-          qrCanvas.width = Math.round(video.videoWidth * scale);
-          qrCanvas.height = Math.round(video.videoHeight * scale);
-          const qCtx = qrCanvas.getContext('2d', { willReadFrequently: true });
-          if (qCtx) {
-            qCtx.drawImage(video, 0, 0, qrCanvas.width, qrCanvas.height);
-            const imgData = qCtx.getImageData(
-              0,
-              0,
-              qrCanvas.width,
-              qrCanvas.height
-            );
-            const code = detectTemplateQR(imgData, settings.bugRotate);
-            if (code) {
-              recordQRHistory(code);
-              const fullCanvas = document.createElement('canvas');
-              fullCanvas.width = video.videoWidth;
-              fullCanvas.height = video.videoHeight;
-              fullCanvas.getContext('2d')!.drawImage(video, 0, 0);
-              setIsProcessing(true);
-              processCurrentCanvasToPage(fullCanvas, nextQuad, code)
-                .then((page) => startFinalizePages([...batchPages, page]))
-                .catch(() => {
-                  setIsProcessing(false);
-                  processorBusyRef.current = false;
-                });
-              return;
-            }
-          }
         }
       } finally {
         if (!isProcessing) {
@@ -527,19 +502,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
     return () => clearInterval(timer);
   }, [
-    sourceMode,
+    shouldCameraBeActive,
     cameraError,
     cvReady,
     autoDetectBorders,
     docAspectRatio,
-    autoMode,
-    settings.bugRotate,
     isProcessing,
     pendingFinalize,
-    batchPages,
     recomputeViewBox,
-    processCurrentCanvasToPage,
-    startFinalizePages,
   ]);
 
   const handleToggleFlash = async () => {
@@ -1242,35 +1212,20 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleAutoDetectBorders}
-                  aria-pressed={autoDetectBorders}
-                  title="Activer ou désactiver la détection automatique des bords"
-                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    autoDetectBorders
-                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
-                      : 'bg-zinc-900 border-white/10 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Scan className="w-3.5 h-3.5" />
-                  <span>{autoDetectBorders ? 'Bords auto' : 'Bords off'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoMode((v) => !v)}
-                  aria-pressed={autoMode}
-                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    autoMode
-                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
-                      : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <FileSearch className="w-3.5 h-3.5" />
-                  <span>{autoMode ? 'Auto QR' : 'Manuel'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleToggleAutoDetectBorders}
+                aria-pressed={autoDetectBorders}
+                title="Activer ou désactiver la détection automatique des bords"
+                className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  autoDetectBorders
+                    ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                    : 'bg-zinc-900 border-white/10 text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Scan className="w-3.5 h-3.5" />
+                <span>{autoDetectBorders ? 'Bords auto' : 'Bords off'}</span>
+              </button>
             )}
           </div>
 
