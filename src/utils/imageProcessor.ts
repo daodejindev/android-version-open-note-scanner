@@ -9,9 +9,6 @@ export interface DetectionResult {
   sharpness?: number;
 }
 
-const COLOR_GAIN = 1.5;
-const COLOR_THRESH = 110;
-
 /**
  * Sorts 4 corner points into [TL, TR, BR, BL] matching ImageProcessor.sortPoints
  */
@@ -278,6 +275,51 @@ export function detectPreviewDocument(
 }
 
 /**
+ * Fast local OpenCV lighting & contrast enhancement for low-light captures:
+ * lifts dark shadows via a gamma LUT and applies CLAHE on the luminance channel
+ * without slowing camera shutter speed.
+ */
+export function enhanceLowLightMat(
+  cv: OpenCV,
+  rgbaMat: InstanceType<OpenCV['Mat']>
+): void {
+  const rgb = new cv.Mat();
+  const ycrcb = new cv.Mat();
+  const channels = new cv.MatVector();
+  const yGamma = new cv.Mat();
+  const yClahe = new cv.Mat();
+  const lutArr = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    lutArr[i] = Math.min(255, Math.round(Math.pow(i / 255, 0.72) * 255));
+  }
+  const lutMat = cv.matFromArray(1, 256, cv.CV_8UC1, lutArr);
+  const clahe = new cv.CLAHE(2.2, new cv.Size(8, 8));
+  let yChannel: InstanceType<OpenCV['Mat']> | null = null;
+
+  try {
+    cv.cvtColor(rgbaMat, rgb, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(rgb, ycrcb, cv.COLOR_RGB2YCrCb);
+    cv.split(ycrcb, channels);
+    yChannel = channels.get(0);
+    cv.LUT(yChannel, lutMat, yGamma);
+    clahe.apply(yGamma, yClahe);
+    channels.set(0, yClahe);
+    cv.merge(channels, ycrcb);
+    cv.cvtColor(ycrcb, rgb, cv.COLOR_YCrCb2RGB);
+    cv.cvtColor(rgb, rgbaMat, cv.COLOR_RGB2RGBA);
+  } finally {
+    if (yChannel) yChannel.delete();
+    rgb.delete();
+    ycrcb.delete();
+    yGamma.delete();
+    yClahe.delete();
+    lutMat.delete();
+    clahe.delete();
+    channels.delete();
+  }
+}
+
+/**
  * Local OpenCV unsharp-mask + subtle micro-contrast boost to improve text & detail clarity.
  */
 export function sharpenDocumentMat(
@@ -295,35 +337,6 @@ export function sharpenDocumentMat(
   } finally {
     blurred.delete();
     sharp.delete();
-  }
-}
-
-/**
- * Applies local OpenCV sharpening directly onto an HTMLCanvasElement (in-place).
- * Used immediately when border detection fails so the user sees a clearer image right away.
- */
-export async function sharpenCanvasInPlace(
-  canvas: HTMLCanvasElement,
-  amount = 0.85
-): Promise<boolean> {
-  if (canvas.width <= 0 || canvas.height <= 0) return false;
-  const cv = await ensureOpenCV();
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return false;
-
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const mat = cv.matFromImageData(imgData);
-  try {
-    sharpenDocumentMat(cv, mat, amount, 1.25);
-    const outImg = new ImageData(
-      new Uint8ClampedArray(mat.data),
-      mat.cols,
-      mat.rows
-    );
-    ctx.putImageData(outImg, 0, 0);
-    return true;
-  } finally {
-    mat.delete();
   }
 }
 
@@ -386,107 +399,22 @@ export function fourPointTransformMat(
 }
 
 /**
- * Port of ImageProcessor.enhanceDocument and colorThresh using OpenCV Mats
+ * Converts to grayscale when !colorMode; preserves colors otherwise (modified only by explicit lowLight / sharpen filters).
  */
 export function enhanceDocumentMat(
   cv: OpenCV,
   rgbaMat: InstanceType<OpenCV['Mat']>,
-  colorMode: boolean,
-  filterMode: boolean
+  colorMode: boolean
 ): void {
-  const w = rgbaMat.cols;
-  const h = rgbaMat.rows;
-
-  // Match OpenNoteScanner adaptive block size proportional to resolution (up to 225)
-  const rawBlock = Math.min(225, Math.max(31, Math.round(Math.min(w, h) * 0.16)));
-  const blockSize = rawBlock % 2 === 0 ? rawBlock + 1 : rawBlock;
-
-  if (colorMode && filterMode) {
-    const gained = new cv.Mat();
+  if (!colorMode) {
     const gray = new cv.Mat();
-    const mask = new cv.Mat();
-
-    try {
-      // 1. Contrast gain = 1.5
-      rgbaMat.convertTo(gained, -1, COLOR_GAIN, 0);
-      cv.cvtColor(gained, gray, cv.COLOR_RGBA2GRAY);
-      cv.adaptiveThreshold(
-        gray,
-        mask,
-        255,
-        cv.ADAPTIVE_THRESH_MEAN_C,
-        cv.THRESH_BINARY_INV,
-        blockSize,
-        15
-      );
-
-      const outData = rgbaMat.data;
-      const gData = gained.data;
-      const mData = mask.data;
-
-      // 2. Keep foreground pixels, set paper background to pure white, then run colorThresh
-      for (let p = 0, i = 0; p < mData.length; p++, i += 4) {
-        if (mData[p] === 0) {
-          outData[i] = 255;
-          outData[i + 1] = 255;
-          outData[i + 2] = 255;
-          outData[i + 3] = 255;
-        } else {
-          const r = gData[i];
-          const g = gData[i + 1];
-          const b = gData[i + 2];
-          if (r === 255 && g === 255 && b === 255) {
-            outData[i] = 255;
-            outData[i + 1] = 255;
-            outData[i + 2] = 255;
-            outData[i + 3] = 255;
-            continue;
-          }
-          const max = Math.max(r, g, b);
-          const mean = (r + g + b) / 3;
-          if (max > COLOR_THRESH && mean < max * 0.8) {
-            outData[i] = Math.min(255, Math.round((r * 255) / max));
-            outData[i + 1] = Math.min(255, Math.round((g * 255) / max));
-            outData[i + 2] = Math.min(255, Math.round((b * 255) / max));
-          } else {
-            outData[i] = 0;
-            outData[i + 1] = 0;
-            outData[i + 2] = 0;
-          }
-          outData[i + 3] = 255;
-        }
-      }
-    } finally {
-      gained.delete();
-      gray.delete();
-      mask.delete();
-    }
-  } else if (!colorMode) {
-    const gray = new cv.Mat();
-    const thresh = new cv.Mat();
-
     try {
       cv.cvtColor(rgbaMat, gray, cv.COLOR_RGBA2GRAY);
-      if (filterMode) {
-        cv.adaptiveThreshold(
-          gray,
-          thresh,
-          255,
-          cv.ADAPTIVE_THRESH_MEAN_C,
-          cv.THRESH_BINARY,
-          blockSize,
-          15
-        );
-        cv.cvtColor(thresh, rgbaMat, cv.COLOR_GRAY2RGBA);
-      } else {
-        cv.cvtColor(gray, rgbaMat, cv.COLOR_GRAY2RGBA);
-      }
+      cv.cvtColor(gray, rgbaMat, cv.COLOR_GRAY2RGBA);
     } finally {
       gray.delete();
-      thresh.delete();
     }
   }
-  // When colorMode && !filterMode: keep warped original colors unchanged
 }
 
 export function createThumbnail(
@@ -512,17 +440,17 @@ export function createThumbnail(
 
 /**
  * Full OpenCV pipeline: crops via fourPointTransform if quad is available, applies 180deg bugRotate if enabled,
- * and enhances according to colorMode & filterMode — strictly locally on-device.
+ * and optionally applies lowLight / sharpen filters and N&B conversion — strictly locally on-device.
  */
 export async function processScannedImage(
   sourceCanvas: HTMLCanvasElement,
   quad: Quad | null,
   options: {
     colorMode: boolean;
-    filterMode: boolean;
     bugRotate: boolean;
     savePng: boolean;
-    sharpen?: 'auto' | 'always' | 'none';
+    sharpen?: boolean;
+    lowLight?: boolean;
   }
 ): Promise<{
   dataUrl: string;
@@ -533,7 +461,7 @@ export async function processScannedImage(
   const cv = await ensureOpenCV();
   const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
   if (!srcCtx) {
-    throw new Error('2D canvas context unavailable');
+    throw new Error('Contexte canvas 2D indisponible');
   }
 
   const srcImgData = srcCtx.getImageData(
@@ -559,12 +487,15 @@ export async function processScannedImage(
       workingMat = warped;
     }
 
-    const sharpenMode = options.sharpen ?? 'auto';
-    if (sharpenMode === 'always' || (sharpenMode === 'auto' && !quad)) {
+    if (options.lowLight === true) {
+      enhanceLowLightMat(cv, workingMat);
+    }
+
+    if (options.sharpen === true) {
       sharpenDocumentMat(cv, workingMat, 0.85, 1.25);
     }
 
-    enhanceDocumentMat(cv, workingMat, options.colorMode, options.filterMode);
+    enhanceDocumentMat(cv, workingMat, options.colorMode);
 
     const outCanvas = document.createElement('canvas');
     outCanvas.width = workingMat.cols;

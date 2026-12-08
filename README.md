@@ -14,37 +14,44 @@ Licence MIT — Application de numérisation de documents sensibles (pièces d'i
   - `android:fullBackupContent="false"`
   - `android:dataExtractionRules="@xml/data_extraction_rules"` (exclut `root`, `file`, `database`, `sharedpref` et `external` de `cloud-backup` et `device-transfer` sur Android 12+).
 - **Aucun trafic non chiffré** : `android:usesCleartextTraffic="false"`.
-- **Aucun SDK Google / télémétrie** : aucune dépendance Google Play Services, GMS, Firebase, Analytics, Crashlytics, AdMob ou ML Kit ; le plugin `com.google.gms:google-services` a été retiré de `android/build.gradle` et `android/app/build.gradle`.
+- **Aucun SDK Google / télémétrie** : aucune dépendance Google Play Services, GMS, Firebase, Analytics, Crashlytics, AdMob ou ML Kit.
 
 ### 2. Durcissement du conteneur Capacitor et de la WebView (`capacitor.config.ts` & `MainActivity.java`)
 - **Google Safe Browsing désactivé** (`setSafeBrowsingEnabled(false)` sous Android 8+) afin d'éviter toute requête externe de vérification d'URL.
-- **Remplissage automatique et formulaires désactivés** (`IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`, `setSaveFormData(false)`).
+- **Remplissage automatique et formulaires désactivés** (`IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`, `setSaveFormData(false)` et nettoyage via `clearFormData()`).
 - **Cookies et géolocalisation désactivés** (`CookieManager.setAcceptCookie(false)`, `setAcceptThirdPartyCookies(..., false)`, `setGeolocationEnabled(false)`).
 - **Accès fichiers croisés bloqué** (`setAllowFileAccessFromFileURLs(false)`, `setAllowUniversalAccessFromFileURLs(false)`).
-- **Navigation externe et debug désactivés** (`allowNavigation: []`, `allowMixedContent: false`, `webContentsDebuggingEnabled: false`).
-- **Dossier privé de l'application (`getFilesDir()` + `.nomedia`, zéro `MediaStore`)** : les documents scannés sont enregistrés exclusivement dans le dossier interne privé de l'application (`files/OpenNoteScanner`) muni d'un fichier `.nomedia`. Ils ne passent jamais par la galerie photo ni par le `MediaStore` de l'appareil, évitant toute indexation ou sauvegarde cloud automatique. L'export manuel passe par le sélecteur système Android (`ACTION_CREATE_DOCUMENT`) uniquement pour le ou les documents sélectionnés.
+- **Navigation externe et débogage désactivés** (`allowNavigation: []`, `allowMixedContent: false`, `webContentsDebuggingEnabled: false`).
+- **Dossier privé isolé et confiné (`getFilesDir()` + `.nomedia`, zéro `MediaStore`)** : les documents scannés sont enregistrés exclusivement dans le dossier interne privé de l'application (`files/OpenNoteScanner`) muni d'un fichier `.nomedia`, avec vérification canonique des chemins. Ils ne passent jamais par la galerie photo ni par le `MediaStore` de l'appareil. L'export manuel passe par le sélecteur système Android (`ACTION_CREATE_DOCUMENT`) uniquement pour le ou les documents sélectionnés.
+- **Extinction automatique de la caméra** : la caméra est coupée dès la phase de nommage/enregistrement et dès que l'application passe en arrière-plan ou que l'écran est verrouillé.
 
 ### 3. Politique réseau web / PWA (`index.html` & `vite.config.ts`)
 - **Content Security Policy (CSP) stricte** : `connect-src 'self'`, `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'` bloquent toute requête réseau sortante.
 - **Zéro ressource distante** : aucune police Google Fonts, aucun CDN externe, aucun lien externe et aucune option de télémétrie ou de statistiques d'usage.
 - **Mode hors ligne complet** : tous les assets, dont le moteur OpenCV WebAssembly, sont embarqués localement dans le bundle et mis en cache par le Service Worker (`vite-plugin-pwa` / Workbox).
 
-### 4. Traitement OpenCV local, multi-pages et suppression
-- **OpenCV embarqué sur l'appareil (`@techstark/opencv-js`)** : la détection de contours (Canny, `findContours`, `approxPolyDP`), le redressement de perspective (`getPerspectiveTransform` / `warpPerspective`), la rotation et le seuillage adaptatif (`adaptiveThreshold`) s'exécutent uniquement dans la mémoire locale, avec libération explicite des matrices (`Mat.delete()`).
-- **Scans en couleurs et PDF par défaut** : la capture est réglée en couleurs et l'enregistrement s'effectue par défaut au format **PDF** local (le choix entre **PDF**, **JPEG** et **PNG** est disponible dans les **Paramètres**).
-- **Numérisation multi-pages (Recto / Verso)** : le bouton **+ Page** permet d'enchaîner plusieurs pages (par ex. recto puis verso d'une pièce d'identité ou dossier multi-pages) avant d'assembler un unique PDF multi-pages sur l'appareil.
-- **Recadrage manuel à 4 coins** : si la détection automatique échoue ou est imprécise, l'utilisateur peut ajuster manuellement les 4 coins avant d'enregistrer le scan.
-- **Génération PDF locale (`pdf-lib`) & lecture QR locale (`jsqr`)** : assemblage de PDF mono ou multi-pages entièrement en mémoire sans partage vers des applications externes.
-- **Stockage privé et effacement en un clic** : les documents sont conservés uniquement dans le dossier privé de l'application (`IndexedDB` + stockage interne Android `getFilesDir()`) et un bouton **Tout supprimer** (dans le dossier de l'app et dans les paramètres) efface définitivement tous les fichiers après utilisation.
+### 4. Traitement OpenCV local, filtres fixes et gestion du bas éclairage
+- **OpenCV embarqué sur l'appareil (`@techstark/opencv-js`)** : la détection de contours (Canny, `findContours`, `approxPolyDP`), le redressement de perspective (`getPerspectiveTransform` / `warpPerspective`), la rotation (`90°` / `180°`), la conversion N&B et les filtres locaux **Netteté** et **Éclairage +** s'exécutent uniquement dans la mémoire locale, avec libération explicite des matrices (`Mat.delete()`).
+- **Aucun filtre automatique caché** : la détection des bords est activable/désactivable (`Bords auto / Bords off`, activée par défaut), tandis que les filtres **Netteté** et **Éclairage +** sont des **paramètres fixes** (activés ou désactivés manuellement, **désactivés par défaut**).
+- **Bas éclairage net et rapide** : la caméra impose une fréquence d'images élevée (`24–30 ips`) pour éviter les vitesses d'obturation lentes sources de flou, et le filtre local **Éclairage +** (gamma + CLAHE sur la luminance) améliore luminosité et contraste après capture.
+- **Mise au point avancée** : autofocus continu ciblant le document, mise au point tactile dans le viseur et bouton dédié dans la barre supérieure.
+- **Scans multi-pages et PDF par défaut** : la capture est réglée en couleurs et l'enregistrement s'effectue par défaut au format **PDF** local (`pdf-lib`, mono ou multi-pages via **+ Page**), sans bouton de téléchargement d'images parasite lorsque le format PDF est sélectionné.
+- **Suppression des métadonnées EXIF/GPS & effacement en un clic** : toute photo importée est ré-encodée via HTML5 Canvas, et le bouton **Tout supprimer** efface définitivement tous les documents locaux.
 
 ---
 
-## Commandes pour compiler l'APK Android
+## Commandes pour compiler l'APK Android (Gradle & Android Studio)
+
+> **Important (Gradle)** : le projet Gradle Android se situe dans le sous-dossier **`android/`** (et non à la racine Node/Vite du dépôt) et dépend de `node_modules/@capacitor/android`. Exécutez toujours `npm install` puis `npm run cap:sync` avant de lancer Gradle ou d'ouvrir **`android/`** dans Android Studio.
 
 ### Prérequis
 - Node.js & npm
-- Java JDK 17+ (testé avec OpenJDK 21)
+- **Java JDK 21** (requis par Capacitor 9 et AGP 8.13+ ; la JVM intégrée **JetBrains Runtime 21 / `jbr-21`** d'Android Studio convient directement)
 - Android SDK (API 36 / Build Tools 35+) configuré (`ANDROID_HOME` ou `ANDROID_SDK_ROOT`)
+
+> **Erreur `Dependency requires at least JVM runtime version 17. This build uses a Java 11 JVM`** :
+> - **Dans Android Studio** : ouvrez **Settings** (`Ctrl+Alt+S` / `Cmd+,`) → **Build, Execution, Deployment → Build Tools → Gradle**, puis réglez **Gradle JDK** sur **jbr-21** (JetBrains Runtime 21) ou un **JDK 21**, puis cliquez sur **Sync Project with Gradle Files**.
+> - **Dans le terminal** : définissez `JAVA_HOME` vers un **JDK 21** (par exemple sur Windows PowerShell : `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"`).
 
 ### 1. Installer les dépendances
 ```bash
@@ -62,7 +69,11 @@ En une seule commande multiplateforme (Windows / macOS / Linux) depuis la racine
 ```bash
 npm run android:apk
 ```
-Ou étape par étape :
+Ou ouvrir le dossier **`android/`** dans Android Studio :
+```bash
+npx cap open android
+```
+Ou étape par étape dans le terminal :
 
 **Windows (PowerShell) :**
 ```powershell
@@ -85,19 +96,9 @@ android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### 4. Compiler une APK Release (à signer avant distribution)
-En une seule commande multiplateforme (Windows / macOS / Linux) :
 ```bash
 npm run android:release
 ```
-Ou étape par étape sous **Windows (PowerShell)** :
-```powershell
-npm run cap:sync
-cd android
-.\gradlew.bat assembleRelease
-cd ..
-```
-*(Note : sous Windows PowerShell 5.1, n'utilisez pas `&&` ; exécutez les commandes ligne par ligne ou avec `;`, et utilisez `.\gradlew.bat`.)*
-
 L'APK générée se trouve à :
 ```text
 android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -107,18 +108,6 @@ android/app/build/outputs/apk/release/app-release-unsigned.apk
 ```bash
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
-
-### 6. Vérifier les permissions et paramètres du manifeste dans l'APK compilée
-**Windows (PowerShell) :**
-```powershell
-& "$env:ANDROID_HOME\build-tools\35.0.0\aapt2.exe" dump permissions android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-**macOS / Linux :**
-```bash
-$ANDROID_HOME/build-tools/35.0.0/aapt2 dump permissions android/app/build/outputs/apk/debug/app-debug.apk
-```
-*(Résultat attendu : uniquement `android.permission.CAMERA`, aucune permission `INTERNET`.)*
 
 ---
 
@@ -130,6 +119,6 @@ npm run build   # Build de production TypeScript + Vite + PWA
 npm run lint    # Vérification ESLint
 ```
 
-## Licence & Copyright
+## Licence
 
-Open Scanner — Distribué sous **Licence MIT**.
+Open Scanner — Application web et Android sous **Licence MIT** (historique amont GPLv3 conservé dans `LICENSE.txt`).

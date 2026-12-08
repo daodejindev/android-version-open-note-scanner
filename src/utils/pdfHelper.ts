@@ -53,8 +53,8 @@ export async function buildPdfBytesFromPages(
   title?: string
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(title || 'Open Scanner Document');
-  pdfDoc.setCreator('Open Scanner (Local Offline)');
+  pdfDoc.setTitle(title || 'Document Open Scanner');
+  pdfDoc.setCreator('Open Scanner (100 % local hors ligne)');
   pdfDoc.setProducer('Open Scanner');
 
   const pxToPt = 0.75;
@@ -121,7 +121,6 @@ export async function exportDocumentAsPdf(
                 width: doc.width,
                 height: doc.height,
                 colorMode: doc.colorMode,
-                filterMode: doc.filterMode,
               },
             ],
         baseName

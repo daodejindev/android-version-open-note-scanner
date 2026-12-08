@@ -1,33 +1,33 @@
-Contributors:
-=============
+Contributeurs :
+===============
 
-Most contributions here are with translations. Please [refer to the Changelog](https://github.com/ctodobom/OpenNoteScanner/blob/master/CHANGELOG.md) and git history for reference on code contributors
+La majorité des contributions historiques provient des traductions communautaires. Consultez `CHANGELOG.md` ainsi que l'historique Git pour le détail complet des contributions.
 
-* Nicolas Raoul - English corrections
-* Claudio Arseni - Italian translation
-* Francisco Toca - Spanish translation
-* [@nebulon42](https://github.com/nebulon42) - German translation
-* Ondřej Míchal - Czech translation
-* [@nigelinux](https://github.com/nigelinux) - Traditional Chinese (zh-rTW) Translation
-* [@SparkyCola](https://github.com/SparkyCola) - help on picture focus enhancements
-* [@brenard](https://github.com/brenard) - French translation
-* [@naofum](https://github.com/naofum) - Japanese translation
-* [@nikoss](https://github.com/nikoss) - Greek translation
-* [Arthur Saprunov](https://github.com/Skydragonsz) - Dutch translation
-* [@ASMfreaK](https://github.com/ASMfreaK) - Russian translation
-* [Yaron Shahrabani](https://github.com/yarons) Hebrew translation
-* [@Tobaloidee](https://github.com/Tobaloidee) - Icon design
-* [@princekelly1](https://github.com/princekelly1) - Contributed FAQ.md file
-* [@dellani](https://github.com/dellani) - German update and corrections
-* [@beriain](https://github.com/beriain) - Basque translation
-* [@yzqzss](https://github.com/yzqzss) - Simplified Chinese translation - PR #164
-* [@zmni](https://github.com/zmni) - Indonesian translation - PR #178
-* [@ChristianWilkie](https://github.com/ChristianWilkie) - some cleanups - PR #180 and #181
-* [@thrillfall](https://github.com/thrillfall) - scan topic on filename - PR #191
-* [@ahangarha](https://github.com/ahangarha) - Persian Translation - PR #194
-* [@sturkmen72](https://github.com/sturkmen72) - Turkish Translation - PR #195
-* [@yeyeto2788](https://github.com/yeyeto2788) - update on Spanish translation - PR #207
-* [@miclill](https://github.com/miclill) - PDF Export feature - commit 3b48cd24ebdb96fc350f305b239fb185090e62b6
-* [@shoddysheep](https://github.com/shoddysheep) - Danish translation - PR #259
-* [@PatrykMis](https://github.com/PatrykMis) - Polish translation - PR #264
-* [@daodejindev](https://github.com/daodejindev) - updating the app, improving security, confidentiality and adding various functions
+* Nicolas Raoul — Corrections en anglais
+* Claudio Arseni — Traduction italienne
+* Francisco Toca — Traduction espagnole
+* [@nebulon42](https://github.com/nebulon42) — Traduction allemande
+* Ondřej Míchal — Traduction tchèque
+* [@nigelinux](https://github.com/nigelinux) — Traduction chinoise traditionnelle (zh-rTW)
+* [@SparkyCola](https://github.com/SparkyCola) — Améliorations de la mise au point photo
+* [@brenard](https://github.com/brenard) — Traduction française
+* [@naofum](https://github.com/naofum) — Traduction japonaise
+* [@nikoss](https://github.com/nikoss) — Traduction grecque
+* [Arthur Saprunov](https://github.com/Skydragonsz) — Traduction néerlandaise
+* [@ASMfreaK](https://github.com/ASMfreaK) — Traduction russe
+* [Yaron Shahrabani](https://github.com/yarons) — Traduction hébraïque
+* [@Tobaloidee](https://github.com/Tobaloidee) — Conception d'icône d'origine
+* [@princekelly1](https://github.com/princekelly1) — Contribution initiale à `FAQ.md`
+* [@dellani](https://github.com/dellani) — Mise à jour et corrections en allemand
+* [@beriain](https://github.com/beriain) — Traduction basque
+* [@yzqzss](https://github.com/yzqzss) — Traduction chinoise simplifiée (PR #164)
+* [@zmni](https://github.com/zmni) — Traduction indonésienne (PR #178)
+* [@ChristianWilkie](https://github.com/ChristianWilkie) — Nettoyages de code (PR #180 et #181)
+* [@thrillfall](https://github.com/thrillfall) — Sujet de scan dans le nom de fichier (PR #191)
+* [@ahangarha](https://github.com/ahangarha) — Traduction persane (PR #194)
+* [@sturkmen72](https://github.com/sturkmen72) — Traduction turque (PR #195)
+* [@yeyeto2788](https://github.com/yeyeto2788) — Mise à jour de la traduction espagnole (PR #207)
+* [@miclill](https://github.com/miclill) — Export PDF (commit `3b48cd24ebdb96fc350f305b239fb185090e62b6`)
+* [@shoddysheep](https://github.com/shoddysheep) — Traduction danoise (PR #259)
+* [@PatrykMis](https://github.com/PatrykMis) — Traduction polonaise (PR #264)
+* [@daodejindev](https://github.com/daodejindev) — Mise à jour de l'application, amélioration de la sécurité, de la confidentialité et ajout de diverses fonctionnalités

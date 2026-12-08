@@ -9,6 +9,8 @@ import {
   RotateCw,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
+  Sun,
 } from 'lucide-react';
 import { AppSettings, Quad, ScannedDoc, ScannedPage } from '../types/scanner';
 import { resolveDocumentAspectRatio } from '../utils/geometry';
@@ -68,7 +70,8 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
   const currentPage = doc.pages[pageIndex] ?? doc;
   const [activeTool, setActiveTool] = useState<PageEditInitialTool>(initialTool);
   const [colorMode, setColorMode] = useState<boolean>(currentPage.colorMode);
-  const [filterMode, setFilterMode] = useState<boolean>(currentPage.filterMode);
+  const [sharpenMode, setSharpenMode] = useState<boolean>(settings.sharpenFilter);
+  const [lowLightMode, setLowLightMode] = useState<boolean>(settings.lowLightFilter);
   const [quad, setQuad] = useState<Quad | null>(currentPage.sourceQuad ?? null);
   const [sourceVersion, setSourceVersion] = useState(0);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
@@ -232,9 +235,10 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
 
     processScannedImage(previewCanvas, scaledQuad, {
       colorMode,
-      filterMode,
       bugRotate: false,
       savePng: false,
+      sharpen: sharpenMode,
+      lowLight: lowLightMode,
     })
       .then((res) => {
         if (!cancelled) {
@@ -253,7 +257,16 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeTool, sourceVersion, cvReady, quad, colorMode, filterMode, onToast]);
+  }, [
+    activeTool,
+    sourceVersion,
+    cvReady,
+    quad,
+    colorMode,
+    sharpenMode,
+    lowLightMode,
+    onToast,
+  ]);
 
   const handleSwitchTool = (tool: PageEditInitialTool) => {
     if (tool === 'crop' && !quad && sourceCanvasRef.current) {
@@ -346,9 +359,10 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
         currentPage.format === 'png' || settings.exportFormat === 'png';
       const processed = await processScannedImage(src, quad, {
         colorMode,
-        filterMode,
         bugRotate: false,
         savePng: saveAsPng,
+        sharpen: sharpenMode,
+        lowLight: lowLightMode,
       });
 
       const updatedOriginal = src.toDataURL('image/jpeg', 0.92);
@@ -362,7 +376,6 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
         width: processed.width,
         height: processed.height,
         colorMode,
-        filterMode,
         qrCode: currentPage.qrCode,
       };
 
@@ -386,7 +399,6 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
         width: firstPage.width,
         height: firstPage.height,
         colorMode: firstPage.colorMode,
-        filterMode: firstPage.filterMode,
       };
 
       await onSave(updatedDoc);
@@ -648,16 +660,32 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setFilterMode((v) => !v)}
-                  aria-pressed={filterMode}
+                  onClick={() => setLowLightMode((v) => !v)}
+                  aria-pressed={lowLightMode}
+                  title="Améliorer éclairage et contraste"
                   className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                    filterMode
+                    lowLightMode
                       ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                       : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{filterMode ? 'Filtre actif' : 'Original'}</span>
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>Éclairage +</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSharpenMode((v) => !v)}
+                  aria-pressed={sharpenMode}
+                  title="Filtre de netteté fixe"
+                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    sharpenMode
+                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                      : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Netteté</span>
                 </button>
               </div>
             )}

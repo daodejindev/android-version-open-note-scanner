@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Folder,
   Palette,
-  SlidersHorizontal,
   Zap,
   Settings as SettingsIcon,
   Upload,
@@ -19,6 +18,7 @@ import {
   Scan,
   Focus,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import { AppSettings, Quad, ScannedDoc, ScannedPage } from '../types/scanner';
 import {
@@ -29,7 +29,6 @@ import {
 import {
   detectPreviewDocument,
   processScannedImage,
-  sharpenCanvasInPlace,
 } from '../utils/imageProcessor';
 import { buildPdfDataUrlFromPages } from '../utils/pdfHelper';
 import { ensureOpenCV } from '../utils/opencvLoader';
@@ -82,7 +81,6 @@ interface BatchPage {
   height: number;
   format: 'jpg' | 'png';
   colorMode: boolean;
-  filterMode: boolean;
 }
 
 interface ExtendedTrackCapabilities extends MediaTrackCapabilities {
@@ -127,9 +125,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [colorMode, setColorMode] = useState(
     rescanExistingPage ? rescanExistingPage.colorMode : true
   );
-  const [filterMode, setFilterMode] = useState(
-    rescanExistingPage ? rescanExistingPage.filterMode : false
-  );
   const [flashMode, setFlashMode] = useState(false);
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -141,7 +136,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [detectedQuad, setDetectedQuad] = useState<Quad | null>(null);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [cvReady, setCvReady] = useState(false);
-  const [isSharpened, setIsSharpened] = useState(false);
   const [isPageVisible, setIsPageVisible] = useState(
     typeof document !== 'undefined' ? !document.hidden : true
   );
@@ -164,8 +158,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const processorBusyRef = useRef(false);
   const skipNextImageAutoDetectRef = useRef(false);
-  const isSharpenedRef = useRef(false);
-  isSharpenedRef.current = isSharpened;
   const lastAutoFocusRef = useRef<{ ts: number; x: number; y: number }>({
     ts: 0,
     x: 0.5,
@@ -270,6 +262,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       if (caps.whiteBalanceMode?.includes('continuous')) {
         adv.whiteBalanceMode = 'continuous';
       }
+      if (caps.frameRate?.max && caps.frameRate.max >= 24) {
+        adv.frameRate = Math.min(30, Math.round(caps.frameRate.max));
+      }
       if (Object.keys(adv).length > 0) {
         await track.applyConstraints({ advanced: [adv] });
       }
@@ -360,8 +355,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 2560, min: 1280 },
-            height: { ideal: 1440, min: 720 },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+            frameRate: { ideal: 30, min: 24 },
           },
           audio: false,
         });
@@ -369,8 +365,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
           },
           audio: false,
         });
@@ -445,10 +442,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       return;
     }
 
-      let cancelled = false;
-    isSharpenedRef.current = false;
-    setIsSharpened(false);
-
     if (!autoDetectBordersRef.current) {
       setDetectedQuad(null);
       return;
@@ -465,25 +458,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         setDetectedQuad(result.quad);
       } else {
         setDetectedQuad(buildFallbackQuad(canvas.width, canvas.height));
-        sharpenCanvasInPlace(canvas, 0.85)
-          .then((applied) => {
-            if (!cancelled && applied) {
-              isSharpenedRef.current = true;
-              setIsSharpened(true);
-              onToast('Bords non détectés — netteté de l’image améliorée');
-            }
-          })
-          .catch(() => {
-            if (!cancelled) {
-              onToast('Bords non détectés — ajustez les 4 coins manuellement');
-            }
-          });
+        onToast('Bords non détectés — ajustez les 4 coins manuellement');
       }
     }
-
-    return () => {
-      cancelled = true;
-    };
   }, [sourceMode, loadedImage, docAspectRatio, cvReady, recomputeViewBox, onToast]);
 
   const processCurrentCanvasToPage = useCallback(
@@ -493,10 +470,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     ): Promise<BatchPage> => {
       const processed = await processScannedImage(srcCanvas, quad, {
         colorMode,
-        filterMode,
         bugRotate: settings.bugRotate,
         savePng: saveAsPng,
-        sharpen: isSharpenedRef.current ? 'none' : 'auto',
+        sharpen: settings.sharpenFilter,
+        lowLight: settings.lowLightFilter,
       });
 
       let sourceCanvasForOriginal = srcCanvas;
@@ -527,10 +504,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         height: processed.height,
         format: saveAsPng ? 'png' : 'jpg',
         colorMode,
-        filterMode,
       };
     },
-    [colorMode, filterMode, settings.bugRotate, saveAsPng]
+    [
+      colorMode,
+      settings.bugRotate,
+      settings.sharpenFilter,
+      settings.lowLightFilter,
+      saveAsPng,
+    ]
   );
 
   const commitAndSaveDocument = useCallback(
@@ -552,7 +534,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           width: p.width,
           height: p.height,
           colorMode: p.colorMode,
-          filterMode: p.filterMode,
         }));
 
         const isPdf = settings.exportFormat === 'pdf';
@@ -581,9 +562,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           scanTopic: customBaseName?.trim() || undefined,
           totalPages: scannedPages.length,
           tags: [],
-          userComment: 'Generated using Open Scanner',
+          userComment: 'Généré avec Open Scanner',
           colorMode: firstPage.colorMode,
-          filterMode: firstPage.filterMode,
         };
 
         await onSaveDocument(doc);
@@ -748,7 +728,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       const sCtx = snap.getContext('2d');
       if (sCtx) {
         sCtx.drawImage(video, 0, 0);
-        const dataUrl = snap.toDataURL('image/png');
+        const dataUrl = snap.toDataURL('image/jpeg', 0.96);
         snap.width = 0;
         snap.height = 0;
         loadSampleOrFile(dataUrl);
@@ -771,8 +751,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(nextPages);
       setLoadedImage(null);
       setDetectedQuad(null);
-      isSharpenedRef.current = false;
-      setIsSharpened(false);
       setSourceMode('camera');
       onToast(
         `Page ${nextPages.length} ajoutée — capturez la page ${nextPages.length + 1}`
@@ -805,7 +783,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           width: page.width,
           height: page.height,
           colorMode: page.colorMode,
-          filterMode: page.filterMode,
         };
         const updatedPages = [...targetDoc.pages];
         updatedPages[pageIndex] = newPage;
@@ -826,12 +803,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           width: firstPage.width,
           height: firstPage.height,
           colorMode: firstPage.colorMode,
-          filterMode: firstPage.filterMode,
         };
         setLoadedImage(null);
         setDetectedQuad(null);
-        isSharpenedRef.current = false;
-        setIsSharpened(false);
         setSourceMode('camera');
         setIsProcessing(false);
         await onReplaceRescannedDoc(updatedDoc);
@@ -843,8 +817,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(allPages);
       setLoadedImage(null);
       setDetectedQuad(null);
-      isSharpenedRef.current = false;
-      setIsSharpened(false);
       setSourceMode('camera');
       setIsProcessing(false);
       startFinalizePages(allPages);
@@ -870,7 +842,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   };
 
-  const handleRedetectEdges = async () => {
+  const handleRedetectEdges = () => {
     const canvas = imageCanvasRef.current;
     if (!canvas) return;
     if (!cvReady) {
@@ -888,35 +860,34 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       onToast('Bords détectés automatiquement');
     } else {
       setDetectedQuad(buildFallbackQuad(canvas.width, canvas.height));
-      if (!isSharpenedRef.current) {
-        const applied = await sharpenCanvasInPlace(canvas, 0.85);
-        if (applied) {
-          isSharpenedRef.current = true;
-          setIsSharpened(true);
-          onToast('Aucun bord trouvé — netteté améliorée automatiquement');
-          return;
-        }
-      }
       onToast('Aucun bord trouvé — ajustez le cadre manuellement');
     }
   };
 
-  const handleManualSharpen = async () => {
-    const canvas = imageCanvasRef.current;
-    if (!canvas || isProcessing) return;
-    setIsProcessing(true);
-    try {
-      const applied = await sharpenCanvasInPlace(canvas, 0.75);
-      if (applied) {
-        isSharpenedRef.current = true;
-        setIsSharpened(true);
-        onToast('Netteté de l’image renforcée');
-      }
-    } catch {
-      onToast('Impossible d’améliorer la netteté');
-    } finally {
-      setIsProcessing(false);
-    }
+  const handleToggleSharpenFilter = () => {
+    const next = !settings.sharpenFilter;
+    onUpdateSettings({
+      ...settings,
+      sharpenFilter: next,
+    });
+    onToast(
+      next
+        ? 'Filtre de netteté fixe activé'
+        : 'Filtre de netteté fixe désactivé'
+    );
+  };
+
+  const handleToggleLowLightFilter = () => {
+    const next = !settings.lowLightFilter;
+    onUpdateSettings({
+      ...settings,
+      lowLightFilter: next,
+    });
+    onToast(
+      next
+        ? 'Filtre bas éclairage & contraste activé'
+        : 'Filtre bas éclairage désactivé'
+    );
   };
 
   const handleManualRefocus = () => {
@@ -1431,19 +1402,36 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               </button>
             </div>
 
-            {/* OpenCV Filter Toggle */}
+            {/* Fixed Low-Light & Contrast Toggle (default OFF) */}
             <button
               type="button"
-              onClick={() => setFilterMode((v) => !v)}
-              aria-pressed={filterMode}
-              className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                filterMode
+              onClick={handleToggleLowLightFilter}
+              aria-pressed={settings.lowLightFilter}
+              title="Améliorer éclairage et contraste en faible luminosité"
+              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                settings.lowLightFilter
                   ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
                   : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{filterMode ? 'Filtre actif' : 'Original'}</span>
+              <Sun className="w-3.5 h-3.5" />
+              <span>Éclairage +</span>
+            </button>
+
+            {/* Fixed Sharpness Toggle (default OFF, never automatic) */}
+            <button
+              type="button"
+              onClick={handleToggleSharpenFilter}
+              aria-pressed={settings.sharpenFilter}
+              title="Paramètre fixe de netteté (désactivé par défaut)"
+              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                settings.sharpenFilter
+                  ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
+                  : 'bg-zinc-900 border-white/10 text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Netteté</span>
             </button>
 
             {sourceMode === 'image' ? (
@@ -1476,21 +1464,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   className="min-h-[38px] px-2.5 rounded-xl bg-zinc-900 border border-white/10 text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Auto</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleManualSharpen}
-                  title="Améliorer la netteté de l'image"
-                  aria-pressed={isSharpened}
-                  className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
-                    isSharpened
-                      ? 'bg-zinc-900 border-[#F46B7A]/50 text-[#F46B7A]'
-                      : 'bg-zinc-900 border-white/10 text-zinc-200 hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Netteté</span>
+                  <span>Bords</span>
                 </button>
                 <button
                   type="button"
@@ -1583,8 +1557,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => {
                   setLoadedImage(null);
                   setDetectedQuad(null);
-                  isSharpenedRef.current = false;
-                  setIsSharpened(false);
                   setSourceMode('camera');
                 }}
                 aria-label="Annuler cette capture"

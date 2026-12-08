@@ -30,6 +30,8 @@ export type ExportFormat = 'pdf' | 'jpeg' | 'png';
 
 export interface AppSettings {
   autoDetectBorders: boolean;
+  sharpenFilter: boolean;
+  lowLightFilter: boolean;
   matchAspect: boolean;
   documentPageFormat: DocumentPageFormat;
   customPageFormatWidth: number;
@@ -52,7 +54,6 @@ export interface ScannedPage {
   width: number;
   height: number;
   colorMode: boolean;
-  filterMode: boolean;
   qrCode?: string;
 }
 
@@ -78,7 +79,6 @@ export interface ScannedDoc {
   userComment: string;
   qrCode?: string;
   colorMode: boolean;
-  filterMode: boolean;
 }
 
 export type AppScreen = 'scanner' | 'gallery' | 'viewer' | 'edit' | 'settings';

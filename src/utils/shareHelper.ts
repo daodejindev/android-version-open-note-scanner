@@ -63,7 +63,6 @@ export async function saveDocumentsLocally(
               width: doc.width,
               height: doc.height,
               colorMode: doc.colorMode,
-              filterMode: doc.filterMode,
             },
           ];
 

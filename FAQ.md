@@ -1,65 +1,58 @@
-**Q**: What is OpenNoteScanner?
+# Foire aux questions (FAQ) — Open Scanner
 
-**A**: OpenNoteScanner is a mobile application which provides users with a simple and easy way of scanning their handwritten notes and also printed documents.
+### Qu'est-ce qu'Open Scanner ?
+Open Scanner est une application libre (Licence MIT) permettant de numériser des documents sensibles (pièces d'identité, justificatifs, factures, reçus, notes manuscrites) en images ou en PDF multi-pages, **100 % localement et hors ligne**, sans connexion réseau ni services tiers.
 
-**Q**: What is OpenCV Manager?
+---
 
-**A**: OpenCV means **Open Source Computer Vision Library**, This library is used by OpenNoteScanner to enhance images, track, object recognition and detection and panorama stitching.
-OpenCV is licensed under (3- clause BSD) for educational and commercial use.
+### L'application nécessite-t-elle Internet ou « OpenCV Manager » ?
+Non. L'ensemble du moteur **OpenCV (WebAssembly)** et du générateur **PDF (`pdf-lib`)** est directement embarqué dans l'application.
+* Aucun téléchargement supplémentaire n'est requis.
+* L'APK Android ne possède aucune permission réseau (`INTERNET` et `ACCESS_NETWORK_STATE` sont explicitement retirées).
+* Tous les calculs (détection de contours, redressement, filtres, rotation, assemblage PDF) s'exécutent uniquement dans la mémoire de votre appareil.
 
-**Q**: How do I scan documents with OpenNoteScanner?
+---
 
-**A**: These are the steps to scan a document:
+### Comment numériser un document (mono-page ou recto-verso / multi-pages) ?
+1. Placez votre document sur une surface contrastée et cadrez-le dans le viseur.
+2. Appuyez sur le bouton de capture rouge (ou sur **Importer** pour charger une photo existante).
+3. Vérifiez ou ajustez manuellement les 4 coins du cadre si besoin, et pivotez la page (**90°** ou **180°**) si elle est mal orientée.
+4. Pour scanner plusieurs pages dans un même document (ex. recto-verso d'une carte d'identité), appuyez sur **+ Page**, puis capturez les pages suivantes.
+5. Appuyez sur **Enregistrer** (la caméra s'éteint immédiatement), donnez un nom au fichier et validez.
 
-1. Place your phone over the document to be scanned and point the camera at the document.
-2. Point the camera so that all of the four corner markers on the screen is placed inside the document.
-3. Click the **camera icon** at the base of the app.
-4. The app will try to detect the document. When the document is detected the app will show an outline around it on the camera screen and a photo will be taken.
-5. Click on the **Image icon** at the top right corner of the screen to view your scanned documents.
+---
 
-**Q**: Why doesn't the app detect my document? I point the camera at the document and press the trigger button but nothing happens.
+### Pourquoi la détection des bords ne trouve-t-elle parfois pas mon document ?
+* Vérifiez que le contraste entre le document et le support (table/bureau) est suffisant (ex. feuille blanche sur fond sombre).
+* Vous pouvez activer ou désactiver la détection automatique à tout moment grâce au bouton **Bords auto / Bords off** (ou dans les **Paramètres**).
+* Si les bords ne sont pas détectés, aucun filtre automatique n'est appliqué : ajustez simplement les 4 poignées de recadrage manuellement ou passez en mode **Entier**.
 
-**A**: Here are a few things that might be wrong:
+---
 
-* You might have activated Automatic Mode. In Automatic Mode the document must contain a custom QR code that triggers detection. Switch to Manual Mode by pressing the **Automatic Mode icon**  in the toolbar.
+### Comment éviter les photos floues en faible luminosité (bas éclairage) ?
+En basse lumière, augmenter le temps d'exposition (vitesse d'obturation lente) rend la capture lente et floue au moindre mouvement. Open Scanner procède autrement :
+* La caméra privilégie une fréquence d'images rapide (**24 à 30 images/s**) afin de conserver une obturation courte et nette.
+* Un bouton **Mise au point** (barre supérieure) et la **mise au point tactile** (touchez directement le document dans le viseur) permettent de refaire le point instantanément.
+* Le filtre fixe **Éclairage +** (désactivé par défaut) éclaircit localement les zones sombres et renforce le contraste après la capture, sans ralentir l'obturateur.
+* Vous pouvez également activer le **Flash** depuis la barre supérieure si votre appareil en dispose.
 
-* Make sure that the contrast between the document and the background is high enough. For example, if the page color is white then the background should be as dark as possible.
+---
 
-* Try to scan with the camera flash activated for better lighting. Activate the flash by tapping the **flash icon** in the toolbar.
+### Comment fonctionne le paramètre de netteté ?
+Le filtre **Netteté** est un paramètre fixe (activé ou désactivé, **désactivé par défaut**). Il ne s'active jamais automatiquement. Vous pouvez l'activer ou le couper à volonté depuis la barre d'outils du scanner, dans l'éditeur de page (**Filtres**) ou dans les **Paramètres**.
 
-* Make sure that all of the four corner markers on the camera screen is placed inside the document.
+---
 
-**Q**: Where do I find my captured documents?
+### Où sont stockés mes documents numérisés ? Sont-ils visibles dans la galerie ?
+Non, jamais.
+* **Sur Android (APK)** : les fichiers sont isolés dans le dossier interne privé de l'application (`files/OpenNoteScanner`) muni d'un fichier `.nomedia`. Ils n'apparaissent ni dans la galerie photo, ni dans `MediaStore`, et sont exclus des sauvegardes cloud (`allowBackup="false"`).
+* **Sur navigateur / PWA** : ils restent stockés localement dans l'IndexedDB du navigateur.
+* Depuis le **Dossier** de l'application, vous pouvez consulter vos documents, exporter uniquement ceux que vous sélectionnez (au format **PDF** par défaut, ou **JPEG** / **PNG** si sélectionné dans les **Paramètres**), ou tout effacer définitivement en un clic via **Tout supprimer**.
 
-**A**: Click on the **Image icon** at the top right corner of the screen, here you can view your scanned documents from the app.
+---
 
-**Q**: Where are the captured documents stored on my device?
-
-**A**: They are stored by default in your device internal storage memory under the folder named **OpenNoteScanner**:
-
-**Q**: Can I change the default folder?
-
-**A**: Yes, by clicking the **horizontal broken lines** at the top of the screen. click the **settings icon**, scroll down to the section (storage folder), select it and input the name of your preferred folder and click **ok**
-
-**Q**: Can storage location be changed from device internal storage to **SD Card**?
-
-**A**: Unfortunately **No**, storage location is set at device internal storage.
-
-**Q**: My captured documents are in black and white, I need some color?
-
-**A**: Click the **horizontal broken lines** at the top of the screen, and click the color platelet icon and the menu tray to activate color mode, click the platelet again to get back the default black and white mode.
-
-**Q**: I am in a dark place and need to capture a document?
-
-**A**: You can activate the flash light mode by clicking the **horizontal broken lines** at the top of the screen, and click the flash light icon on the menu tray. This activates the flash light of your device camera to enable visible capturing of the documents.
-
-**Q**: How can I contact the maintainers?
-
-**A**: To contact us, please click on the **horizontal broken lines** at the top of the screen, and select **settings icon** from the menu tray, scroll down to **feedback and suggestions** and select any of the communication channel listed.
-
-* Via GitHub.
-* Via Telegram.
-* Via Email.
-
-Thank you for using our app, if you like the app and want to make a donation, go to the **Buy me a coffee** section at the settings page of the app.
-
+### Comment compiler l'APK avec Android Studio ou Gradle ?
+Le projet Gradle Android ne se trouve pas à la racine du dépôt, mais dans le sous-dossier **`android/`**.
+1. Exécutez d'abord `npm install` puis `npm run cap:sync` à la racine du projet.
+2. Vérifiez que **Gradle JDK** utilise bien **JDK 21** (ou **`jbr-21`** intégré à Android Studio). Si vous voyez l'erreur `Dependency requires at least JVM runtime version 17. This build uses a Java 11 JVM`, allez dans **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK** et sélectionnez **jbr-21 / JDK 21** (ou pointez `JAVA_HOME` vers un JDK 21 en ligne de commande).
+3. Ouvrez ensuite le dossier **`android/`** dans Android Studio (ou lancez `npm run android:apk` depuis la racine, ou `./gradlew assembleDebug` depuis `android/`).

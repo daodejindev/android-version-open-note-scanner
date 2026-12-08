@@ -23,7 +23,7 @@ export default defineConfig({
         name: 'Open Scanner',
         short_name: 'Open Scanner',
         description:
-          'Offline document and PDF scanner processing everything locally on your device without third-party sharing.',
+          'Scanner de documents et PDF 100 % hors ligne traitant tout localement sur votre appareil sans partage tiers.',
         theme_color: '#0D0D0F',
         background_color: '#0D0D0F',
         display: 'standalone',

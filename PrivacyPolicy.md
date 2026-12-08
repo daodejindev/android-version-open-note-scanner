@@ -1,16 +1,17 @@
-Privacy Policy
-==============
+Politique de confidentialité
+============================
 
-Open Scanner is an offline-first document scanner designed for strict confidentiality.
+**Open Scanner** est un scanner de documents conçu pour fonctionner **100 % hors ligne**, avec un niveau maximal de confidentialité.
 
-### Local-Only Processing
-All image processing (automatic border detection, perspective correction, sharpening, filters, rotation, and PDF assembly) runs 100% locally on your device using embedded OpenCV (WebAssembly) and `pdf-lib`. No documents, images, text, or metadata are ever transmitted to external servers.
+### Traitement strictement local
+L'ensemble des traitements d'image (détection des bords, redressement de perspective, filtres de netteté et d'éclairage, rotation et assemblage PDF) s'exécute exclusivement sur votre appareil grâce aux bibliothèques embarquées **OpenCV (WebAssembly)** et **`pdf-lib`**. Aucun document, image, texte ou métadonnée n'est jamais envoyé vers un serveur externe.
 
-### No Network Access, Ads, or Telemetry
-- **Android APK**: Compiled without `INTERNET` or `ACCESS_NETWORK_STATE` permissions (`tools:node="remove"`), with Android cloud backup (`allowBackup`), data extraction rules, WebView cookies, autofill, geolocation, and Safe Browsing disabled.
-- **Web / PWA**: Enforces a strict Content Security Policy (`connect-src 'self'`, `object-src 'none'`) and contains zero analytics, advertising SDKs, or third-party cloud sync.
+### Aucun accès réseau, aucune publicité, aucune télémétrie
+* **APK Android** : compilée sans permissions réseau (`INTERNET` et `ACCESS_NETWORK_STATE` explicitement retirées). La sauvegarde cloud automatique (`allowBackup`), les règles d'extraction de données, les cookies WebView, le remplissage automatique, la géolocalisation et Safe Browsing sont désactivés.
+* **Web / PWA** : applique une politique de sécurité stricte (`connect-src 'self'`, `object-src 'none'`) et n'intègre aucun outil d'analyse, aucune publicité ni aucune synchronisation cloud.
+* **Caméra** : la caméra s'arrête automatiquement dès que l'écran de nommage s'affiche, dès la fin du scan, ou lorsque l'application passe en arrière-plan / écran verrouillé.
 
-### Private App Storage
-- Scanned documents are saved exclusively in the application's private internal storage (`getFilesDir()` with `.nomedia` on Android, local IndexedDB in browser) and are never added to the device's photo gallery or MediaStore.
-- Uploaded images are re-encoded locally via HTML5 Canvas, stripping EXIF/GPS metadata.
-- You can permanently delete individual documents or wipe all stored scans in one tap from the app folder or Settings.
+### Stockage privé isolé
+* Les documents numérisés sont conservés uniquement dans le dossier interne privé de l'application (`getFilesDir()` avec fichier `.nomedia` sur Android, ou IndexedDB locale dans le navigateur) et ne sont jamais ajoutés à la galerie photo ni au `MediaStore`.
+* Les photos importées sont ré-encodées localement via HTML5 Canvas, ce qui supprime automatiquement les métadonnées EXIF et de géolocalisation (GPS).
+* Vous pouvez supprimer un document ou effacer l'intégralité du stockage local en un clic depuis le **Dossier** ou les **Paramètres**.

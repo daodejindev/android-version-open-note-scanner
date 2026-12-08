@@ -72,7 +72,6 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
             width: doc.width,
             height: doc.height,
             colorMode: doc.colorMode,
-            filterMode: doc.filterMode,
             qrCode: doc.qrCode,
           },
         ];
@@ -217,7 +216,6 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
       width: firstPage.width,
       height: firstPage.height,
       colorMode: firstPage.colorMode,
-      filterMode: firstPage.filterMode,
     };
     await onUpdateDocument(updatedDoc);
     setPageIndex(Math.min(safePageIndex, nextPages.length - 1));
@@ -372,7 +370,6 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                 {doc.format.toUpperCase()}
                 {' · '}
                 {currentPage.colorMode ? 'Couleur' : 'N&B'}
-                {currentPage.filterMode ? ' · Filtre' : ''}
                 {activeTags.length > 0 && ' · Étiqueté'}
               </div>
             </div>

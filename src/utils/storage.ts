@@ -19,6 +19,8 @@ const SETTINGS_KEY = 'open_note_scanner_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   autoDetectBorders: true,
+  sharpenFilter: false,
+  lowLightFilter: false,
   matchAspect: true,
   documentPageFormat: '0',
   customPageFormatWidth: 0,
@@ -29,13 +31,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   storageFolder: 'OpenNoteScanner',
   customScanTopic: false,
   tags: {
-    rocket: 'rocket',
-    gift: 'gift',
-    tv: 'tv',
-    bell: 'bell',
-    game: 'game',
-    star: 'star',
-    magnet: 'magnet',
+    rocket: 'fusée',
+    gift: 'cadeau',
+    tv: 'télé',
+    bell: 'cloche',
+    game: 'jeu',
+    star: 'étoile',
+    magnet: 'aimant',
   },
 };
 
@@ -70,6 +72,14 @@ export function loadSettings(): AppSettings {
         typeof parsed.autoDetectBorders === 'boolean'
           ? parsed.autoDetectBorders
           : DEFAULT_SETTINGS.autoDetectBorders,
+      sharpenFilter:
+        typeof parsed.sharpenFilter === 'boolean'
+          ? parsed.sharpenFilter
+          : DEFAULT_SETTINGS.sharpenFilter,
+      lowLightFilter:
+        typeof parsed.lowLightFilter === 'boolean'
+          ? parsed.lowLightFilter
+          : DEFAULT_SETTINGS.lowLightFilter,
       matchAspect:
         typeof parsed.matchAspect === 'boolean'
           ? parsed.matchAspect
@@ -171,7 +181,6 @@ function normalizeDocument(raw: ScannedDoc): ScannedDoc {
     width: raw.width,
     height: raw.height,
     colorMode: raw.colorMode,
-    filterMode: raw.filterMode,
     qrCode: raw.qrCode,
   };
   return {
@@ -297,7 +306,7 @@ export function buildUserCommentWithTags(
   baseComment: string,
   activeTags: StandardTagId[]
 ): string {
-  let result = baseComment || 'Generated using Open Scanner';
+  let result = baseComment || 'Généré avec Open Scanner';
   for (const tag of STANDARD_TAG_IDS) {
     const token = `<${tag}>`;
     const hasToken = result.includes(token);

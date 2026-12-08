@@ -213,6 +213,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
               <div>
                 <div className="text-sm font-medium text-slate-900">
+                  Filtre bas éclairage (éclairage &amp; contraste)
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Éclaircit et renforce le contraste des documents pris en faible luminosité sans ralentir l&apos;obturateur (désactivé par défaut).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.lowLightFilter}
+                onChange={(e) => updateField('lowLightFilter', e.target.checked)}
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
+              <div>
+                <div className="text-sm font-medium text-slate-900">
+                  Filtre de netteté fixe
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Paramètre fixe activant ou non l&apos;accentuation de netteté sur l&apos;appareil (désactivé par défaut, jamais automatique).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.sharpenFilter}
+                onChange={(e) => updateField('sharpenFilter', e.target.checked)}
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
+              <div>
+                <div className="text-sm font-medium text-slate-900">
                   Respecter le ratio de l&apos;aperçu
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
