@@ -71,6 +71,15 @@ interface ViewBoxSize {
   offsetY: number;
 }
 
+const EMPTY_VIEW_BOX: ViewBoxSize = {
+  width: 0,
+  height: 0,
+  srcWidth: 0,
+  srcHeight: 0,
+  offsetX: 0,
+  offsetY: 0,
+};
+
 interface BatchPage {
   id: string;
   dataUrl: string;
@@ -169,14 +178,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const autoDetectBordersRef = useRef(autoDetectBorders);
   autoDetectBordersRef.current = autoDetectBorders;
 
-  const [viewBox, setViewBox] = useState<ViewBoxSize>({
-    width: 0,
-    height: 0,
-    srcWidth: 0,
-    srcHeight: 0,
-    offsetX: 0,
-    offsetY: 0,
-  });
+  const [isCameraStreaming, setIsCameraStreaming] = useState(false);
+  const isCameraStreamingRef = useRef(false);
+  const sourceModeRef = useRef(sourceMode);
+  sourceModeRef.current = sourceMode;
+
+  const [viewBox, setViewBox] = useState<ViewBoxSize>(EMPTY_VIEW_BOX);
 
   const docAspectRatio = resolveDocumentAspectRatio(settings);
   const saveAsPng = settings.exportFormat === 'png' || settings.savePng;
@@ -332,7 +339,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       clearTimeout(focusRestoreTimerRef.current);
       focusRestoreTimerRef.current = null;
     }
+    isCameraStreamingRef.current = false;
+    setIsCameraStreaming(false);
     setFocusIndicator(null);
+    if (sourceModeRef.current === 'camera') {
+      setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -345,6 +358,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const startCamera = useCallback(async () => {
     setCameraError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      isCameraStreamingRef.current = false;
+      setIsCameraStreaming(false);
+      setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
       setCameraError('Caméra indisponible dans cet environnement.');
       return;
     }
@@ -382,12 +399,26 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
+        if (!shouldCameraBeActiveRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+          if (videoRef.current) {
+            videoRef.current.srcObject = null;
+          }
+          return;
+        }
+        isCameraStreamingRef.current = true;
+        setIsCameraStreaming(true);
         recomputeViewBox(
           videoRef.current.videoWidth || 1280,
           videoRef.current.videoHeight || 720
         );
       }
     } catch {
+      isCameraStreamingRef.current = false;
+      setIsCameraStreaming(false);
+      setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
       if (shouldCameraBeActiveRef.current) {
         setCameraError(
           'Accès caméra indisponible. Importez une image ou testez un exemple ci-dessous.'
@@ -407,7 +438,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
   useEffect(() => {
     const recomputeCurrent = () => {
-      if (sourceMode === 'camera' && videoRef.current?.videoWidth) {
+      if (
+        sourceMode === 'camera' &&
+        shouldCameraBeActiveRef.current &&
+        isCameraStreamingRef.current &&
+        !cameraError &&
+        videoRef.current?.videoWidth
+      ) {
         recomputeViewBox(
           videoRef.current.videoWidth,
           videoRef.current.videoHeight
@@ -425,7 +462,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       observer.disconnect();
       window.removeEventListener('resize', recomputeCurrent);
     };
-  }, [sourceMode, loadedImage, recomputeViewBox]);
+  }, [sourceMode, loadedImage, cameraError, recomputeViewBox]);
 
   useEffect(() => {
     if (sourceMode !== 'image' || !loadedImage || !imageCanvasRef.current) return;
@@ -604,6 +641,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         /\.(pdf|jpe?g|png)$/i,
         ''
       );
+      setLoadedImage(null);
+      setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
+      setSourceMode('camera');
       setIsProcessing(false);
       setPendingFinalize({ pages, defaultBaseName });
     },
@@ -611,7 +652,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   );
 
   useEffect(() => {
-    if (!shouldCameraBeActive || cameraError || !cvReady) return;
+    if (!shouldCameraBeActive || !isCameraStreaming || cameraError || !cvReady) {
+      return;
+    }
     if (!autoDetectBorders) {
       setDetectedQuad(null);
     }
@@ -622,6 +665,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         !video ||
         video.readyState < 2 ||
         video.videoWidth === 0 ||
+        !shouldCameraBeActiveRef.current ||
+        !isCameraStreamingRef.current ||
         processorBusyRef.current ||
         isProcessing ||
         pendingFinalize
@@ -675,6 +720,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     return () => clearInterval(timer);
   }, [
     shouldCameraBeActive,
+    isCameraStreaming,
     cameraError,
     cvReady,
     autoDetectBorders,
@@ -751,6 +797,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(nextPages);
       setLoadedImage(null);
       setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
       setSourceMode('camera');
       onToast(
         `Page ${nextPages.length} ajoutée — capturez la page ${nextPages.length + 1}`
@@ -806,6 +853,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         };
         setLoadedImage(null);
         setDetectedQuad(null);
+        setViewBox(EMPTY_VIEW_BOX);
         setSourceMode('camera');
         setIsProcessing(false);
         await onReplaceRescannedDoc(updatedDoc);
@@ -817,6 +865,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       setBatchPages(allPages);
       setLoadedImage(null);
       setDetectedQuad(null);
+      setViewBox(EMPTY_VIEW_BOX);
       setSourceMode('camera');
       setIsProcessing(false);
       startFinalizePages(allPages);
@@ -1002,18 +1051,37 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     setDetectedQuad(nextQuad);
   };
 
+  const canShowOverlay =
+    viewBox.width > 0 &&
+    viewBox.height > 0 &&
+    !pendingFinalize &&
+    !isProcessing &&
+    (sourceMode === 'image'
+      ? Boolean(loadedImage)
+      : isCameraStreaming && shouldCameraBeActive && !cameraError);
+
   const hotArea =
-    viewBox.width > 0 && viewBox.height > 0
+    canShowOverlay &&
+    sourceMode === 'camera' &&
+    isCameraStreaming &&
+    autoDetectBorders
       ? getHotArea(viewBox.width, viewBox.height, docAspectRatio)
       : null;
 
   const documentArea =
-    viewBox.width > 0 && viewBox.height > 0 && docAspectRatio > 0
+    canShowOverlay &&
+    sourceMode === 'camera' &&
+    isCameraStreaming &&
+    docAspectRatio > 0
       ? getDocumentArea(viewBox.width, viewBox.height, docAspectRatio)
       : null;
 
   const displayQuad =
-    detectedQuad && viewBox.srcWidth > 0 && viewBox.srcHeight > 0
+    canShowOverlay &&
+    detectedQuad &&
+    viewBox.srcWidth > 0 &&
+    viewBox.srcHeight > 0 &&
+    (sourceMode === 'image' || autoDetectBorders)
       ? detectedQuad.map((pt) => ({
           x: (pt.x / viewBox.srcWidth) * viewBox.width,
           y: (pt.y / viewBox.srcHeight) * viewBox.height,
@@ -1130,7 +1198,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             muted
             autoPlay
             onLoadedMetadata={() => {
-              if (videoRef.current?.videoWidth) {
+              if (
+                sourceMode === 'camera' &&
+                shouldCameraBeActiveRef.current &&
+                isCameraStreamingRef.current &&
+                !cameraError &&
+                videoRef.current?.videoWidth
+              ) {
                 recomputeViewBox(
                   videoRef.current.videoWidth,
                   videoRef.current.videoHeight
@@ -1207,7 +1281,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         )}
 
         {/* OpenCV Edge & Perspective Quad Overlay */}
-        {viewBox.width > 0 && viewBox.height > 0 && (
+        {canShowOverlay && (
           <div
             className="absolute pointer-events-none"
             style={{
@@ -1557,6 +1631,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={() => {
                   setLoadedImage(null);
                   setDetectedQuad(null);
+                  setViewBox(EMPTY_VIEW_BOX);
                   setSourceMode('camera');
                 }}
                 aria-label="Annuler cette capture"
