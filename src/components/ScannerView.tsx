@@ -212,6 +212,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [isNativeCapturePending, setIsNativeCapturePending] = useState(false);
   const isCameraStreamingRef = useRef(false);
   const isCapturingPhotoRef = useRef(false);
+  const activeBlobUrlRef = useRef<string | null>(null);
   const sourceModeRef = useRef(sourceMode);
   sourceModeRef.current = sourceMode;
   const nativeCameraAvailable = hasNativeHighResCapture();
@@ -508,13 +509,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
   useEffect(() => {
     if (sourceMode !== 'image' || !loadedImage || !imageCanvasRef.current) return;
+    const nw = loadedImage.naturalWidth || loadedImage.width;
+    const nh = loadedImage.naturalHeight || loadedImage.height;
+    if (nw <= 0 || nh <= 0) return;
     const canvas = imageCanvasRef.current;
-    canvas.width = loadedImage.naturalWidth;
-    canvas.height = loadedImage.naturalHeight;
+    canvas.width = nw;
+    canvas.height = nh;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
-    ctx.drawImage(loadedImage, 0, 0);
-    recomputeViewBox(loadedImage.naturalWidth, loadedImage.naturalHeight);
+    ctx.drawImage(loadedImage, 0, 0, nw, nh);
+    recomputeViewBox(nw, nh);
 
     if (skipNextImageAutoDetectRef.current) {
       skipNextImageAutoDetectRef.current = false;
@@ -570,7 +574,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       }
       const originalDataUrl = sourceCanvasForOriginal.toDataURL(
         'image/jpeg',
-        0.92
+        0.95
       );
 
       return {
@@ -796,18 +800,59 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     onToast('Flash indisponible sur cet appareil');
   };
 
-  const loadSampleOrFile = (srcUrl: string, revokeAfterLoad = false) => {
+  const releaseActiveBlobUrl = useCallback(() => {
+    if (activeBlobUrlRef.current) {
+      URL.revokeObjectURL(activeBlobUrlRef.current);
+      activeBlobUrlRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      releaseActiveBlobUrl();
+    };
+  }, [releaseActiveBlobUrl]);
+
+  const loadSampleOrFile = (srcUrl: string, isBlobUrl = false) => {
+    if (!srcUrl || srcUrl === 'data:,') {
+      onToast("Image invalide ou vide");
+      return;
+    }
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (
+      srcUrl.startsWith('http://') ||
+      srcUrl.startsWith('https://')
+    ) {
+      try {
+        const parsed = new URL(srcUrl, window.location.origin);
+        if (parsed.origin !== window.location.origin) {
+          img.crossOrigin = 'anonymous';
+        }
+      } catch {
+        // Relative or malformed URL treated as same-origin
+      }
+    }
     img.onload = () => {
-      if (revokeAfterLoad) {
-        URL.revokeObjectURL(srcUrl);
+      const nw = img.naturalWidth || img.width;
+      const nh = img.naturalHeight || img.height;
+      if (nw <= 0 || nh <= 0) {
+        if (isBlobUrl) URL.revokeObjectURL(srcUrl);
+        onToast("Impossible de décoder l'image capturée");
+        return;
+      }
+      if (isBlobUrl) {
+        if (activeBlobUrlRef.current && activeBlobUrlRef.current !== srcUrl) {
+          URL.revokeObjectURL(activeBlobUrlRef.current);
+        }
+        activeBlobUrlRef.current = srcUrl;
+      } else {
+        releaseActiveBlobUrl();
       }
       setLoadedImage(img);
       setSourceMode('image');
     };
     img.onerror = () => {
-      if (revokeAfterLoad) {
+      if (isBlobUrl) {
         URL.revokeObjectURL(srcUrl);
       }
       onToast("Impossible de charger l'image capturée");
@@ -1296,7 +1341,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 src={appIconImg}
                 alt="Open Scanner"
                 referrerPolicy="no-referrer"
-                className="w-7 h-7 rounded-lg border border-white/15 shrink-0"
+                className="w-7 h-7 rounded-lg object-cover border border-white/15 shrink-0"
               />
             )}
             <div className="min-w-0 flex items-center gap-2">
@@ -1613,8 +1658,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 {batchPages.map((p, idx) => (
                   <div key={p.id} className="relative shrink-0 group">
                     <img
-                      src={p.thumbnailUrl}
+                      src={p.thumbnailUrl && p.thumbnailUrl !== 'data:,' ? p.thumbnailUrl : p.dataUrl}
                       alt={`Page ${idx + 1}`}
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.dataset.fallbackApplied !== '1' && p.dataUrl && p.dataUrl !== 'data:,') {
+                          target.dataset.fallbackApplied = '1';
+                          target.src = p.dataUrl;
+                        }
+                      }}
                       className="w-9 h-12 object-cover rounded-lg border border-white/20"
                     />
                     <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/80 text-[10px] font-mono tabular-nums text-white">

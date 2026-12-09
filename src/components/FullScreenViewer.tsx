@@ -89,6 +89,7 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
   const [showPngUnsupportedAlert, setShowPngUnsupportedAlert] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   const dragStartRef = useRef<{
     x: number;
@@ -105,7 +106,8 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
   useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
-  }, [safePageIndex, doc.id]);
+    setImageLoadFailed(false);
+  }, [safePageIndex, doc.id, currentPage.dataUrl]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -420,17 +422,27 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
         onPointerCancel={handlePointerUp}
         onDoubleClick={toggleDoubleClickZoom}
       >
-        <img
-          src={currentPage.dataUrl}
-          alt={`${doc.fileName} - Page ${safePageIndex + 1}`}
-          referrerPolicy="no-referrer"
-          draggable={false}
-          className="max-h-full max-w-full object-contain select-none transition-transform duration-100"
-          style={{
-            transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-            cursor: scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in',
-          }}
-        />
+        {imageLoadFailed || !currentPage.dataUrl || currentPage.dataUrl === 'data:,' ? (
+          <div className="flex flex-col items-center justify-center gap-3 text-zinc-400 p-6 text-center">
+            <FileText className="w-12 h-12 text-zinc-500" />
+            <p className="text-sm font-medium text-zinc-300">
+              Aperçu d&apos;image indisponible pour cette page
+            </p>
+          </div>
+        ) : (
+          <img
+            src={currentPage.dataUrl}
+            alt={`${doc.fileName} - Page ${safePageIndex + 1}`}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => setImageLoadFailed(true)}
+            className="max-h-full max-w-full object-contain select-none transition-transform duration-100"
+            style={{
+              transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+              cursor: scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in',
+            }}
+          />
+        )}
 
         {activeTags.length > 0 && (
           <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-xl bg-zinc-950/85 border border-white/10 px-2.5 py-1.5">

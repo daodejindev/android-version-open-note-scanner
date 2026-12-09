@@ -130,11 +130,22 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
 
   // Load original (or current) image of the active page into working source canvas
   useEffect(() => {
-    const srcUrl = currentPage.originalDataUrl || currentPage.dataUrl;
+    const srcUrl =
+      currentPage.originalDataUrl && currentPage.originalDataUrl !== 'data:,'
+        ? currentPage.originalDataUrl
+        : currentPage.dataUrl;
+    if (!srcUrl || srcUrl === 'data:,') {
+      onToast("Impossible de charger l'image source");
+      return;
+    }
     const img = new Image();
     img.onload = () => {
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
+      if (w <= 0 || h <= 0) {
+        onToast("Image source invalide");
+        return;
+      }
       const offscreen = document.createElement('canvas');
       offscreen.width = w;
       offscreen.height = h;
@@ -153,6 +164,9 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
 
       setSourceVersion((v) => v + 1);
     };
+    img.onerror = () => {
+      onToast("Impossible de charger l'image à modifier");
+    };
     img.src = srcUrl;
   }, [
     doc.id,
@@ -161,6 +175,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
     currentPage.dataUrl,
     currentPage.sourceQuad,
     initialTool,
+    onToast,
   ]);
 
   // Draw working source canvas onto visible canvas in crop mode
@@ -365,7 +380,7 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
         lowLight: lowLightMode,
       });
 
-      const updatedOriginal = src.toDataURL('image/jpeg', 0.92);
+      const updatedOriginal = src.toDataURL('image/jpeg', 0.95);
       const updatedPage: ScannedPage = {
         id: doc.pages[pageIndex]?.id || doc.id,
         format: saveAsPng ? 'png' : 'jpg',
@@ -532,11 +547,12 @@ export const PageEditView: React.FC<PageEditViewProps> = ({
           </>
         ) : (
           <div className="relative w-full h-full flex items-center justify-center p-2">
-            {previewUrl ? (
+            {previewUrl && previewUrl !== 'data:,' ? (
               <img
                 src={previewUrl}
                 alt="Aperçu du filtre"
                 referrerPolicy="no-referrer"
+                onError={() => setPreviewUrl(null)}
                 className="max-h-full max-w-full object-contain"
               />
             ) : (

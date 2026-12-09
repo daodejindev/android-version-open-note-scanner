@@ -38,7 +38,7 @@ function convertToJpegDataUrl(dataUrl: string): Promise<string> {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
-      resolve(canvas.toDataURL('image/jpeg', 0.92));
+      resolve(canvas.toDataURL('image/jpeg', 0.95));
     };
     img.onerror = () => reject(new Error('Failed to load page image for PDF'));
     img.src = dataUrl;

@@ -1,33 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="112" fill="#0D0D0F"/>
-  <!-- Outer Security Shield -->
+  <!-- Outer Faceted Crimson Security Shield -->
   <path
-    d="M256 76 L396 130 V248 C396 336 336 406 256 436 C176 406 116 336 116 248 V130 Z"
+    d="M256 54 L416 116 V246 C416 346 346 424 256 458 C166 424 96 346 96 246 V116 Z"
     fill="#C93B4B"
   />
   <path
-    d="M256 100 L372 145 V248 C372 322 322 381 256 408 C190 381 140 322 140 248 V145 Z"
-    fill="#151518"
+    d="M256 54 L416 116 V246 C416 346 346 424 256 458 Z"
+    fill="#A82735"
+    opacity="0.35"
   />
-  <!-- Document Silhouette & Scan Corner Brackets -->
-  <path d="M188 188 H212 M188 188 V212" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" fill="none"/>
-  <path d="M324 188 H300 M324 188 V212" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" fill="none"/>
-  <path d="M188 326 H212 M188 326 V302" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" fill="none"/>
   <path
-    d="M204 176 H274 L306 208 V246 H204 Z"
+    d="M256 84 L388 136 V246 C388 330 330 396 256 426 C182 396 124 330 124 246 V136 Z"
+    fill="#141417"
+  />
+  <!-- White Document & Clean Corner Brackets (no overlap) -->
+  <path
+    d="M196 164 H268 L302 198 V238 H196 Z"
     fill="#FFFFFF"
   />
-  <path d="M274 176 V208 H306 Z" fill="#C93B4B" opacity="0.35"/>
-  <rect x="190" y="246" width="132" height="10" rx="5" fill="#F46B7A"/>
+  <path d="M268 164 V198 H302 Z" fill="#C93B4B" opacity="0.45"/>
+  <!-- Scan Brackets -->
+  <path d="M210 184 H228 M210 184 V202" stroke="#141417" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <path d="M318 176 H334 V194" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M202 276 V322 H260" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M218 290 V306 H234" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- Horizontal Scan Bar -->
+  <rect x="178" y="236" width="156" height="12" rx="6" fill="#FFFFFF"/>
   <!-- Privacy Padlock -->
   <path
-    d="M288 292 V278 C288 267 297 258 308 258 C319 258 328 267 328 278 V292"
+    d="M294 294 V278 C294 266 303 257 315 257 C327 257 336 266 336 278 V294"
     stroke="#FFFFFF"
     stroke-width="10"
     stroke-linecap="round"
     fill="none"
   />
-  <rect x="278" y="290" width="60" height="48" rx="10" fill="#FFFFFF"/>
-  <circle cx="308" cy="311" r="6" fill="#0D0D0F"/>
-  <rect x="305" y="313" width="6" height="12" rx="3" fill="#0D0D0F"/>
+  <rect x="282" y="292" width="66" height="52" rx="12" fill="#FFFFFF"/>
+  <circle cx="315" cy="314" r="6.5" fill="#141417"/>
+  <rect x="311.5" y="317" width="7" height="13" rx="3.5" fill="#141417"/>
 </svg>

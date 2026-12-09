@@ -84,7 +84,7 @@ export async function rotateDataUrl(
 
   const rotated = rotateCanvas(srcCanvas, degrees);
   const mime = format === 'png' ? 'image/png' : 'image/jpeg';
-  const dataUrl = rotated.toDataURL(mime, 0.92);
+  const dataUrl = rotated.toDataURL(mime, 0.95);
   const thumbnailUrl = createThumbnail(rotated, 220);
 
   return {

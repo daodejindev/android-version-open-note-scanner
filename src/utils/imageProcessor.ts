@@ -487,6 +487,23 @@ export async function processScannedImage(
       workingMat = warped;
     }
 
+    // Ensure warped/processed canvas never exceeds mobile WebView canvas limits (which produce broken "data:," URLs)
+    const maxEdgeLimit = 3840;
+    const maxAreaLimit = 12_000_000;
+    const curW = workingMat.cols;
+    const curH = workingMat.rows;
+    if (curW > maxEdgeLimit || curH > maxEdgeLimit || curW * curH > maxAreaLimit) {
+      const edgeScale = maxEdgeLimit / Math.max(curW, curH);
+      const areaScale = Math.sqrt(maxAreaLimit / Math.max(1, curW * curH));
+      const downScale = Math.min(1, edgeScale, areaScale);
+      const targetW = Math.max(1, Math.round(curW * downScale));
+      const targetH = Math.max(1, Math.round(curH * downScale));
+      const resized = new cv.Mat();
+      cv.resize(workingMat, resized, new cv.Size(targetW, targetH), 0, 0, cv.INTER_AREA);
+      workingMat.delete();
+      workingMat = resized;
+    }
+
     if (options.lowLight === true) {
       enhanceLowLightMat(cv, workingMat);
     }
@@ -498,19 +515,32 @@ export async function processScannedImage(
     enhanceDocumentMat(cv, workingMat, options.colorMode);
 
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = workingMat.cols;
-    outCanvas.height = workingMat.rows;
-    const outCtx = outCanvas.getContext('2d')!;
+    outCanvas.width = Math.max(1, workingMat.cols);
+    outCanvas.height = Math.max(1, workingMat.rows);
+    const outCtx = outCanvas.getContext('2d');
+    if (!outCtx) {
+      throw new Error('Contexte canvas de sortie indisponible');
+    }
     const outImgData = new ImageData(
       new Uint8ClampedArray(workingMat.data),
-      workingMat.cols,
-      workingMat.rows
+      outCanvas.width,
+      outCanvas.height
     );
     outCtx.putImageData(outImgData, 0, 0);
 
     const mime = options.savePng ? 'image/png' : 'image/jpeg';
-    const dataUrl = outCanvas.toDataURL(mime, 0.92);
-    const thumbnailUrl = createThumbnail(outCanvas, 220);
+    let dataUrl = outCanvas.toDataURL(mime, 0.95);
+    if (!dataUrl || dataUrl === 'data:,') {
+      dataUrl = outCanvas.toDataURL('image/jpeg', 0.9);
+    }
+    if (!dataUrl || dataUrl === 'data:,') {
+      throw new Error("Échec d'encodage de l'image");
+    }
+
+    let thumbnailUrl = createThumbnail(outCanvas, 220);
+    if (!thumbnailUrl || thumbnailUrl === 'data:,') {
+      thumbnailUrl = dataUrl;
+    }
 
     return {
       dataUrl,

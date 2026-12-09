@@ -214,7 +214,7 @@ export const AboutDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (
             src={appIconImg}
             alt="Open Scanner"
             referrerPolicy="no-referrer"
-            className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
+            className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
           />
           <div>
             <p className="font-semibold text-slate-900">

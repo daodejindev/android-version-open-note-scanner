@@ -5,7 +5,7 @@ interface IconProps {
   className?: string;
 }
 
-export const CornerAngleIcon: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const CornerAngleIcon: React.FC<IconProps> = ({ className = 'w-full h-full' }) => (
   <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
     <path
       fill="#F46B7A"
@@ -31,7 +31,7 @@ export const StandardTagIcon: React.FC<{
   active?: boolean;
   className?: string;
 }> = ({ tagId, active = false, className = 'w-6 h-6' }) => (
-  <svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+  <svg viewBox="-0.5 -0.5 17 17" className={className} aria-hidden="true">
     <path
       fill={active ? '#C93B4B' : '#64748B'}
       d={TAG_PATHS[tagId]}

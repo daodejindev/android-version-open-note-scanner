@@ -78,25 +78,25 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "pwa-maskable-512x512.png",
-    "revision": "ad6ec0753733c8cb81c9bb400dd076da"
+    "revision": "c330e6a1d7725696651358fcd6c98df1"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "01e69abb0b031cd65158f9a3fefc119b"
+    "revision": "ea0e5418f0a185541c89aecfaac77099"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "ce9efa6916cd012c92a75bd834aec8d4"
+    "revision": "9e922324616a08fcc7b3f46aa022f27b"
   }, {
     "url": "index.html",
-    "revision": "9f28c53fc6f524f9d4afedc3ea402e1f"
+    "revision": "5a48124e37882797a57e3a0f9f5ce9d9"
   }, {
     "url": "icon.svg",
-    "revision": "832d99cc299cb5eeec33991bae1c9089"
+    "revision": "dad9126e03869fe62aa1e72612d5328c"
   }, {
     "url": "favicon.ico",
-    "revision": "0a097c318f35170d065d4bd4d3c0c34b"
+    "revision": "db2d1eb2c314c546299bce441d24b04b"
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "daad5784ed6419b6c27f7d9b08bd2ae3"
+    "revision": "2094e5a8c9dbf0170ac358da425076ea"
   }, {
     "url": "templates/a4-with-2-pages.pdf",
     "revision": "18e3145aed00b2e43dd923eaa87907e6"
@@ -113,32 +113,32 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/opencv-Dv3JZYqo.js",
     "revision": null
   }, {
-    "url": "assets/open_scanner_icon_1796666393579-v51mfVTR.jpg",
+    "url": "assets/open_scanner_icon_1796666393579-CHUJdTaW.jpg",
     "revision": null
   }, {
-    "url": "assets/index-BaKXveDx.js",
+    "url": "assets/index-Du2Q0AK1.css",
     "revision": null
   }, {
-    "url": "assets/index-BVTzHXld.css",
+    "url": "assets/index-CDI4AopA.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "daad5784ed6419b6c27f7d9b08bd2ae3"
+    "revision": "2094e5a8c9dbf0170ac358da425076ea"
   }, {
     "url": "favicon.ico",
-    "revision": "0a097c318f35170d065d4bd4d3c0c34b"
+    "revision": "db2d1eb2c314c546299bce441d24b04b"
   }, {
     "url": "icon.svg",
-    "revision": "832d99cc299cb5eeec33991bae1c9089"
+    "revision": "dad9126e03869fe62aa1e72612d5328c"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "ce9efa6916cd012c92a75bd834aec8d4"
+    "revision": "9e922324616a08fcc7b3f46aa022f27b"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "01e69abb0b031cd65158f9a3fefc119b"
+    "revision": "ea0e5418f0a185541c89aecfaac77099"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "ad6ec0753733c8cb81c9bb400dd076da"
+    "revision": "c330e6a1d7725696651358fcd6c98df1"
   }, {
     "url": "templates/a4-with-2-pages.pdf",
     "revision": "18e3145aed00b2e43dd923eaa87907e6"

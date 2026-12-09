@@ -167,17 +167,34 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
+function isUsableImageUrl(url?: string): url is string {
+  return Boolean(url && url !== 'data:,' && (url.startsWith('data:image/') || url.startsWith('blob:') || url.startsWith('/')));
+}
+
 function normalizeDocument(raw: ScannedDoc): ScannedDoc {
   if (Array.isArray(raw.pages) && raw.pages.length > 0) {
-    return raw;
+    const cleanPages = raw.pages.map((p) => ({
+      ...p,
+      thumbnailUrl: isUsableImageUrl(p.thumbnailUrl) ? p.thumbnailUrl : p.dataUrl,
+    }));
+    const first = cleanPages[0];
+    return {
+      ...raw,
+      pages: cleanPages,
+      dataUrl: isUsableImageUrl(raw.dataUrl) ? raw.dataUrl : first.dataUrl,
+      thumbnailUrl: isUsableImageUrl(raw.thumbnailUrl)
+        ? raw.thumbnailUrl
+        : first.thumbnailUrl,
+    };
   }
+  const safeThumb = isUsableImageUrl(raw.thumbnailUrl) ? raw.thumbnailUrl : raw.dataUrl;
   const fallbackPage: ScannedPage = {
     id: raw.id,
     format: raw.format === 'png' ? 'png' : 'jpg',
     dataUrl: raw.dataUrl,
     originalDataUrl: raw.originalDataUrl,
     sourceQuad: raw.sourceQuad,
-    thumbnailUrl: raw.thumbnailUrl,
+    thumbnailUrl: safeThumb,
     width: raw.width,
     height: raw.height,
     colorMode: raw.colorMode,
@@ -185,6 +202,7 @@ function normalizeDocument(raw: ScannedDoc): ScannedDoc {
   };
   return {
     ...raw,
+    thumbnailUrl: safeThumb,
     pages: [fallbackPage],
   };
 }

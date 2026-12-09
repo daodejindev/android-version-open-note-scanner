@@ -33,7 +33,7 @@ function convertDataUrl(
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
       ctx.drawImage(img, 0, 0);
-      resolve(canvas.toDataURL(targetMime, 0.92));
+      resolve(canvas.toDataURL(targetMime, 0.95));
     };
     img.onerror = () => reject(new Error('Image conversion failed'));
     img.src = dataUrl;

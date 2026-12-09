@@ -42,6 +42,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [brokenDocIds, setBrokenDocIds] = useState<Set<string>>(new Set());
   const longPressTimerRef = useRef<number | null>(null);
   const isDragSelectingRef = useRef(false);
   const ignoreNextClickRef = useRef(false);
@@ -306,13 +307,44 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   }`}
                 >
                   <div className="relative aspect-[3/4] w-full bg-slate-100 overflow-hidden">
-                    <img
-                      src={doc.thumbnailUrl || doc.dataUrl}
-                      alt={doc.fileName}
-                      referrerPolicy="no-referrer"
-                      draggable={false}
-                      className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
-                    />
+                    {brokenDocIds.has(doc.id) ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 bg-slate-100">
+                        <FileText className="w-8 h-8 text-slate-400" />
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {doc.format.toUpperCase()}
+                        </span>
+                      </div>
+                    ) : (
+                      <img
+                        src={
+                          doc.thumbnailUrl && doc.thumbnailUrl !== 'data:,'
+                            ? doc.thumbnailUrl
+                            : doc.dataUrl
+                        }
+                        alt={doc.fileName}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (
+                            target.dataset.fallbackApplied !== '1' &&
+                            doc.dataUrl &&
+                            doc.dataUrl !== 'data:,' &&
+                            target.src !== doc.dataUrl
+                          ) {
+                            target.dataset.fallbackApplied = '1';
+                            target.src = doc.dataUrl;
+                          } else {
+                            setBrokenDocIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(doc.id);
+                              return next;
+                            });
+                          }
+                        }}
+                        className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                      />
+                    )}
 
                     {pageCount > 1 && (
                       <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-zinc-950/85 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums">
