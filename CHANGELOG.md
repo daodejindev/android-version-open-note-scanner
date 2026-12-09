@@ -21,6 +21,8 @@ Version 2.0.0 — Édition Confidentialité & Hors ligne (Fork récent)
 * **Mise au point caméra améliorée** : autofocus continu ciblant le document, mise au point tactile dans le viseur avec réticule et bouton dédié dans la barre supérieure.
 * **Gestion du bas éclairage sans flou d'obturateur** : contrainte de fréquence d'images rapide (24–30 ips) pour éviter les poses longues floues, combinée au filtre fixe **Éclairage +** (gamma + CLAHE local sur la luminance).
 * **Paramètres de filtres fixes (aucun auto-filtre)** : suppression du filtre blanc anti-ombres (*Filtre actif* / seuillage adaptatif) et de toute netteté automatique ; conservation uniquement des paramètres fixes **Netteté** et **Éclairage +** (activés ou désactivés manuellement, désactivés par défaut, en complément du mode Couleur / N&B).
+* **Capture photo pleine résolution (CameraX & `ImageCapture`)** : remplacement de la capture d'écran du flux vidéo d'aperçu par une prise de vue photo dédiée à la résolution maximale du capteur (`4:3`, `ImageCapture.takePhoto()` sur Web/WebView et module natif hors ligne **CameraX `CAPTURE_MODE_MAXIMIZE_QUALITY`** sur Android), avec verrouillage autofocus avant prise de vue, traitement 100 % en RAM sans écriture galerie et affichage des dimensions réelles en pixels (`L × H px`).
+* **Correction des zones de cadrage** : réinitialisation complète des repères de cadrage lors de l'arrêt caméra, du nommage et après enregistrement d'un document.
 * **Nettoyage du code** : suppression de la fonction obsolète Auto QR (`jsqr`) et des codes morts associés.
 * **Licence & Contributeurs** : passage de l'application sous Licence MIT (avec conservation de l'historique GPLv3 d'origine dans `LICENSE.txt`) et ajout de `@daodejindev` aux contributeurs.
 

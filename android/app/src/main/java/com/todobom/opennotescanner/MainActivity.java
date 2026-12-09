@@ -26,6 +26,29 @@ public class MainActivity extends BridgeActivity {
     private final Object exportLock = new Object();
     private String pendingCallbackId = null;
     private byte[] pendingExportBytes = null;
+    private final Object captureLock = new Object();
+    private String pendingCaptureCallbackId = null;
+
+    private final ActivityResultLauncher<Intent> nativeCaptureLauncher =
+        registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                String callbackId;
+                synchronized (captureLock) {
+                    callbackId = pendingCaptureCallbackId;
+                    pendingCaptureCallbackId = null;
+                }
+                if (callbackId == null) {
+                    CapturedImageStore.clear();
+                    return;
+                }
+                boolean ok = result.getResultCode() == Activity.RESULT_OK;
+                if (!ok) {
+                    CapturedImageStore.clear();
+                }
+                notifyNativeCaptureResult(callbackId, ok);
+            }
+        );
 
     private final ActivityResultLauncher<Intent> exportDocumentLauncher =
         registerForActivityResult(
@@ -91,6 +114,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        CapturedImageStore.clear();
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().clearFormData();
         }
@@ -149,6 +173,18 @@ public class MainActivity extends BridgeActivity {
             exported +
             "," +
             cancelled +
+            ")";
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
+    private void notifyNativeCaptureResult(String callbackId, boolean ok) {
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) return;
+        final String js =
+            "window.__onAndroidNativeCapture && window.__onAndroidNativeCapture(" +
+            JSONObject.quote(callbackId) +
+            "," +
+            ok +
             ")";
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
@@ -286,6 +322,42 @@ public class MainActivity extends BridgeActivity {
                     notifyExportResult(callbackId, saved, false);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void captureHighResPhoto(String callbackId) {
+            synchronized (captureLock) {
+                if (pendingCaptureCallbackId != null) {
+                    notifyNativeCaptureResult(callbackId, false);
+                    return;
+                }
+                pendingCaptureCallbackId = callbackId;
+            }
+            CapturedImageStore.clear();
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(
+                        MainActivity.this,
+                        NativeCameraXActivity.class
+                    );
+                    nativeCaptureLauncher.launch(intent);
+                } catch (Exception ex) {
+                    synchronized (captureLock) {
+                        pendingCaptureCallbackId = null;
+                    }
+                    CapturedImageStore.clear();
+                    notifyNativeCaptureResult(callbackId, false);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String consumePendingCaptureDataUrl() {
+            byte[] jpegBytes = CapturedImageStore.consume();
+            if (jpegBytes == null || jpegBytes.length == 0) {
+                return "";
+            }
+            return "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
         }
 
         private void deleteRecursive(File target) {

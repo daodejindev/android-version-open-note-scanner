@@ -19,6 +19,8 @@ interface AndroidLocalSaverBridge {
     mimeType: string,
     base64Data: string
   ) => boolean;
+  captureHighResPhoto?: (callbackId: string) => void;
+  consumePendingCaptureDataUrl?: () => string;
 }
 
 declare global {
@@ -29,6 +31,7 @@ declare global {
       exported: boolean,
       cancelled: boolean
     ) => void;
+    __onAndroidNativeCapture?: (callbackId: string, ok: boolean) => void;
   }
 }
 
@@ -38,6 +41,8 @@ const pendingExportResolvers = new Map<
   string,
   (status: LocalExportStatus) => void
 >();
+
+const pendingCaptureResolvers = new Map<string, (dataUrl: string | null) => void>();
 
 if (typeof window !== 'undefined') {
   window.__onAndroidExportResult = (
@@ -50,6 +55,40 @@ if (typeof window !== 'undefined') {
     pendingExportResolvers.delete(callbackId);
     resolver(exported && !cancelled ? 'exported' : 'cancelled');
   };
+
+  window.__onAndroidNativeCapture = (callbackId: string, ok: boolean) => {
+    const resolver = pendingCaptureResolvers.get(callbackId);
+    if (!resolver) return;
+    pendingCaptureResolvers.delete(callbackId);
+    if (!ok) {
+      resolver(null);
+      return;
+    }
+    const dataUrl =
+      window.AndroidLocalSaver?.consumePendingCaptureDataUrl?.() || '';
+    resolver(dataUrl.startsWith('data:image/') ? dataUrl : null);
+  };
+}
+
+export function hasNativeHighResCapture(): boolean {
+  const bridge =
+    typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
+  return Boolean(
+    bridge?.captureHighResPhoto && bridge?.consumePendingCaptureDataUrl
+  );
+}
+
+export function captureNativeHighResPhoto(): Promise<string | null> {
+  const bridge =
+    typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
+  if (!bridge?.captureHighResPhoto || !bridge?.consumePendingCaptureDataUrl) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const callbackId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingCaptureResolvers.set(callbackId, resolve);
+    bridge.captureHighResPhoto!(callbackId);
+  });
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {

@@ -14,8 +14,8 @@ Non. L'ensemble du moteur **OpenCV (WebAssembly)** et du générateur **PDF (`pd
 ---
 
 ### Comment numériser un document (mono-page ou recto-verso / multi-pages) ?
-1. Placez votre document sur une surface contrastée et cadrez-le dans le viseur.
-2. Appuyez sur le bouton de capture rouge (ou sur **Importer** pour charger une photo existante).
+1. Placez votre document sur une surface contrastée, éloignez la tablette ou le téléphone d'environ **15 à 25 cm** et cadrez-le dans le viseur.
+2. Appuyez sur le bouton de capture rouge (ou sur **Photo HD** sur Android pour ouvrir directement le module **CameraX 4:3** pleine résolution, ou sur **Importer** pour charger une photo existante). L'autofocus se déclenche avant la prise de vue et les dimensions réelles en pixels s'affichent au recadrage.
 3. Vérifiez ou ajustez manuellement les 4 coins du cadre si besoin, et pivotez la page (**90°** ou **180°**) si elle est mal orientée.
 4. Pour scanner plusieurs pages dans un même document (ex. recto-verso d'une carte d'identité), appuyez sur **+ Page**, puis capturez les pages suivantes.
 5. Appuyez sur **Enregistrer** (la caméra s'éteint immédiatement), donnez un nom au fichier et validez.

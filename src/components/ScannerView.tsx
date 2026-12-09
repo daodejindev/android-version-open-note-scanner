@@ -38,6 +38,10 @@ import {
   RotationDegrees,
 } from '../utils/rotateHelper';
 import { buildCustomFileName, createFileName } from '../utils/storage';
+import {
+  captureNativeHighResPhoto,
+  hasNativeHighResCapture,
+} from '../utils/localFileSaver';
 import { CornerAngleIcon } from './TagIcons';
 import { SaveDocumentDialog } from './Dialogs';
 import appIconImg from '../assets/images/open_scanner_icon_1796666393579.jpg';
@@ -105,6 +109,32 @@ interface ExtendedConstraintSet extends MediaTrackConstraintSet {
   exposureMode?: string;
   whiteBalanceMode?: string;
   pointsOfInterest?: Array<{ x: number; y: number }>;
+}
+
+interface PhotoCapabilitiesLike {
+  imageWidth?: { min?: number; max?: number; step?: number };
+  imageHeight?: { min?: number; max?: number; step?: number };
+  fillLightMode?: string[];
+}
+
+interface ImageCaptureLike {
+  getPhotoCapabilities?: () => Promise<PhotoCapabilitiesLike>;
+  takePhoto: (settings?: {
+    imageWidth?: number;
+    imageHeight?: number;
+    fillLightMode?: string;
+  }) => Promise<Blob>;
+}
+
+function getImageCaptureConstructor():
+  | (new (track: MediaStreamTrack) => ImageCaptureLike)
+  | null {
+  const ctor = (
+    window as unknown as {
+      ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike;
+    }
+  ).ImageCapture;
+  return typeof ctor === 'function' ? ctor : null;
 }
 
 function buildFallbackQuad(w: number, h: number): Quad {
@@ -179,9 +209,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   autoDetectBordersRef.current = autoDetectBorders;
 
   const [isCameraStreaming, setIsCameraStreaming] = useState(false);
+  const [isNativeCapturePending, setIsNativeCapturePending] = useState(false);
   const isCameraStreamingRef = useRef(false);
+  const isCapturingPhotoRef = useRef(false);
   const sourceModeRef = useRef(sourceMode);
   sourceModeRef.current = sourceMode;
+  const nativeCameraAvailable = hasNativeHighResCapture();
 
   const [viewBox, setViewBox] = useState<ViewBoxSize>(EMPTY_VIEW_BOX);
 
@@ -250,6 +283,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     sourceMode === 'camera' &&
     !pendingFinalize &&
     !isProcessing &&
+    !isNativeCapturePending &&
     isPageVisible;
   const shouldCameraBeActiveRef = useRef(shouldCameraBeActive);
   shouldCameraBeActiveRef.current = shouldCameraBeActive;
@@ -369,25 +403,33 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     try {
       let stream: MediaStream;
       try {
+        // Native 4:3 friendly constraints so tablet sensors do not fall back to 640x480
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1920, min: 1280 },
-            height: { ideal: 1080, min: 720 },
-            frameRate: { ideal: 30, min: 24 },
-          },
-          audio: false,
-        });
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 1920 },
+            height: { ideal: 1440 },
             frameRate: { ideal: 30 },
           },
           audio: false,
         });
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              frameRate: { ideal: 30 },
+            },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+            },
+            audio: false,
+          });
+        }
       }
       if (!shouldCameraBeActiveRef.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -754,20 +796,156 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     onToast('Flash indisponible sur cet appareil');
   };
 
-  const loadSampleOrFile = (srcUrl: string) => {
+  const loadSampleOrFile = (srcUrl: string, revokeAfterLoad = false) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (revokeAfterLoad) {
+        URL.revokeObjectURL(srcUrl);
+      }
       setLoadedImage(img);
       setSourceMode('image');
+    };
+    img.onerror = () => {
+      if (revokeAfterLoad) {
+        URL.revokeObjectURL(srcUrl);
+      }
+      onToast("Impossible de charger l'image capturée");
     };
     img.src = srcUrl;
   };
 
-  const handleCaptureCamera = () => {
-    if (isProcessing) return;
+  const handleNativeCameraXCapture = async () => {
+    if (isCapturingPhotoRef.current || isProcessing || !nativeCameraAvailable) {
+      return;
+    }
+    isCapturingPhotoRef.current = true;
+    setIsNativeCapturePending(true);
+    stopCamera();
+    try {
+      const dataUrl = await captureNativeHighResPhoto();
+      if (dataUrl) {
+        loadSampleOrFile(dataUrl);
+      }
+    } catch {
+      onToast('Échec de la capture Photo HD');
+    } finally {
+      setIsNativeCapturePending(false);
+      isCapturingPhotoRef.current = false;
+    }
+  };
+
+  const triggerSingleShotFocusBeforeCapture = async (
+    track: MediaStreamTrack
+  ): Promise<void> => {
+    try {
+      const caps = track.getCapabilities?.() as ExtendedTrackCapabilities | undefined;
+      if (!caps) return;
+      let cx = 0.5;
+      let cy = 0.5;
+      if (detectedQuad && viewBox.srcWidth > 0 && viewBox.srcHeight > 0) {
+        cx = Math.max(
+          0.1,
+          Math.min(
+            0.9,
+            (detectedQuad[0].x +
+              detectedQuad[1].x +
+              detectedQuad[2].x +
+              detectedQuad[3].x) /
+              (4 * viewBox.srcWidth)
+          )
+        );
+        cy = Math.max(
+          0.1,
+          Math.min(
+            0.9,
+            (detectedQuad[0].y +
+              detectedQuad[1].y +
+              detectedQuad[2].y +
+              detectedQuad[3].y) /
+              (4 * viewBox.srcHeight)
+          )
+        );
+      }
+      const adv: ExtendedConstraintSet = {
+        pointsOfInterest: [{ x: cx, y: cy }],
+      };
+      if (caps.focusMode?.includes('single-shot')) {
+        adv.focusMode = 'single-shot';
+      } else if (caps.focusMode?.includes('continuous')) {
+        adv.focusMode = 'continuous';
+      }
+      await track.applyConstraints({ advanced: [adv] });
+      await new Promise((r) => setTimeout(r, 280));
+    } catch {
+      // Proceed to capture even if single-shot AF constraint is unsupported
+    }
+  };
+
+  const handleCaptureCamera = async () => {
+    if (isProcessing || isCapturingPhotoRef.current) return;
+
+    const track = streamRef.current?.getVideoTracks()[0];
+    const ImageCaptureCtor = getImageCaptureConstructor();
+
+    if (track && track.readyState === 'live' && ImageCaptureCtor) {
+      isCapturingPhotoRef.current = true;
+      setIsProcessing(true);
+      try {
+        const ic = new ImageCaptureCtor(track);
+        const photoCaps = await ic.getPhotoCapabilities?.().catch(() => undefined);
+        const maxPhotoW = photoCaps?.imageWidth?.max ?? 0;
+        const maxPhotoH = photoCaps?.imageHeight?.max ?? 0;
+
+        // On Android APK, if WebView caps photo resolution below full sensor HD, use native CameraX
+        if (nativeCameraAvailable && Math.max(maxPhotoW, maxPhotoH) > 0 && Math.max(maxPhotoW, maxPhotoH) < 1920) {
+          setIsProcessing(false);
+          isCapturingPhotoRef.current = false;
+          await handleNativeCameraXCapture();
+          return;
+        }
+
+        await triggerSingleShotFocusBeforeCapture(track);
+
+        let blob: Blob;
+        try {
+          if (maxPhotoW > 0 && maxPhotoH > 0) {
+            blob = await ic.takePhoto({
+              imageWidth: maxPhotoW,
+              imageHeight: maxPhotoH,
+            });
+          } else {
+            blob = await ic.takePhoto();
+          }
+        } catch {
+          blob = await ic.takePhoto();
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        loadSampleOrFile(blobUrl, true);
+        return;
+      } catch {
+        if (nativeCameraAvailable) {
+          setIsProcessing(false);
+          isCapturingPhotoRef.current = false;
+          await handleNativeCameraXCapture();
+          return;
+        }
+        // Fall through to video frame fallback on desktop/older browsers
+      } finally {
+        setIsProcessing(false);
+        isCapturingPhotoRef.current = false;
+      }
+    } else if (nativeCameraAvailable) {
+      await handleNativeCameraXCapture();
+      return;
+    }
+
     const video = videoRef.current;
     if (video && video.videoWidth > 0) {
+      if (track && track.readyState === 'live') {
+        await triggerSingleShotFocusBeforeCapture(track);
+      }
       const snap = document.createElement('canvas');
       snap.width = video.videoWidth;
       snap.height = video.videoHeight;
@@ -1144,6 +1322,17 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             {sourceMode === 'camera' && !cameraError && (
               <>
+                {nativeCameraAvailable && (
+                  <button
+                    type="button"
+                    onClick={handleNativeCameraXCapture}
+                    title="Ouvrir la capture Photo HD (CameraX 4:3 pleine résolution)"
+                    className="min-h-[36px] px-2.5 rounded-xl bg-zinc-900 border border-[#F46B7A]/40 text-[#F46B7A] text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Photo HD</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleManualRefocus}
@@ -1220,13 +1409,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           />
         )}
 
-        {/* Quiet 1-line crop guidance when editing borders */}
+        {/* Quiet 1-line crop guidance + captured pixel resolution when editing borders */}
         {sourceMode === 'image' && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92%]">
-            <div className="px-3.5 py-1.5 rounded-lg bg-zinc-950/85 backdrop-blur-md border border-white/15 text-xs font-medium text-zinc-100 whitespace-nowrap truncate shadow-lg">
+            <div className="px-3.5 py-1.5 rounded-lg bg-zinc-950/85 backdrop-blur-md border border-white/15 text-xs font-medium text-zinc-100 whitespace-nowrap truncate shadow-lg tabular-nums">
+              {loadedImage
+                ? `${loadedImage.naturalWidth} × ${loadedImage.naturalHeight} px · `
+                : ''}
               {detectedQuad
-                ? 'Glissez les 4 coins pour ajuster les bords'
-                : 'Mode image entière (sans recadrage)'}
+                ? 'Glissez les 4 coins pour ajuster'
+                : 'Mode image entière'}
             </div>
           </div>
         )}
@@ -1249,10 +1441,24 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 </p>
               </div>
               <div className="pt-1 flex flex-col gap-2.5">
+                {nativeCameraAvailable && (
+                  <button
+                    type="button"
+                    onClick={handleNativeCameraXCapture}
+                    className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] text-white text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Photo HD (CameraX 4:3)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C93B4B] hover:bg-[#B22E3D] text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    nativeCameraAvailable
+                      ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'
+                      : 'bg-[#C93B4B] hover:bg-[#B22E3D] text-white'
+                  }`}
                 >
                   <Upload className="w-4 h-4" />
                   {batchPages.length > 0

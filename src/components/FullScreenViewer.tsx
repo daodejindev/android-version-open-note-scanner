@@ -370,6 +370,9 @@ export const FullScreenViewer: React.FC<FullScreenViewerProps> = ({
                 {doc.format.toUpperCase()}
                 {' · '}
                 {currentPage.colorMode ? 'Couleur' : 'N&B'}
+                {currentPage.width > 0 && currentPage.height > 0
+                  ? ` · ${currentPage.width}×${currentPage.height} px`
+                  : ''}
                 {activeTags.length > 0 && ' · Étiqueté'}
               </div>
             </div>
