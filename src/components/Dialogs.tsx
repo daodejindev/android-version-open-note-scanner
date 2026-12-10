@@ -316,16 +316,20 @@ export const PrivacyPolicyDialog: React.FC<{ onClose: () => void }> = ({
           politique CSP stricte interdit toute connexion sortante ou télémétrie.
         </p>
         <p>
-          <strong>Dossier privé isolé (hors galerie) :</strong> Les documents
-          scannés sont enregistrés dans le dossier interne privé de
-          l&apos;application (avec fichier <code>.nomedia</code>), sans jamais
-          passer par la galerie ou le MediaStore de l&apos;appareil.
+          <strong>Dossier local privé (hors galerie) :</strong> Les documents
+          scannés sont enregistrés uniquement dans le dossier interne de
+          l&apos;application sur votre tablette (avec <code>.nomedia</code>),
+          sans jamais passer par la galerie ni le MediaStore. Sur Android, ce
+          dossier <strong>Open Scanner</strong> reste sélectionnable dans le
+          sélecteur système lors d&apos;envois dans des formulaires en ligne, en
+          lecture locale uniquement.
         </p>
         <p>
           <strong>Aucune sauvegarde cloud ni transfert :</strong> La sauvegarde
           automatique Android (<code>allowBackup</code>) et les règles
-          d&apos;extraction sont désactivées, et vous pouvez effacer tous les
-          scans en un clic depuis le dossier de l&apos;app ou les paramètres.
+          d&apos;extraction sont désactivées. Lorsque vous supprimez un document
+          dans l&apos;app, les fichiers correspondants sont immédiatement
+          effacés du dossier de l&apos;appareil.
         </p>
       </div>
       <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">

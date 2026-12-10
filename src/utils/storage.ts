@@ -8,7 +8,9 @@ import {
 } from '../types/scanner';
 import {
   clearAppFolderFiles,
+  ensureDocumentInAppFolder,
   removeDocumentFromAppFolder,
+  setActiveAppFolder,
   syncDocumentToAppFolder,
 } from './localFileSaver';
 
@@ -19,6 +21,7 @@ const SETTINGS_KEY = 'open_note_scanner_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   autoDetectBorders: true,
+  autoCapture: true,
   sharpenFilter: false,
   lowLightFilter: false,
   matchAspect: true,
@@ -44,7 +47,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS, tags: { ...DEFAULT_SETTINGS.tags } };
+    if (!raw) {
+      setActiveAppFolder(DEFAULT_SETTINGS.storageFolder);
+      return { ...DEFAULT_SETTINGS, tags: { ...DEFAULT_SETTINGS.tags } };
+    }
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const exportFormat =
       parsed.exportFormat === 'pdf' ||
@@ -67,11 +73,17 @@ export function loadSettings(): AppSettings {
         ? rawFolder
         : DEFAULT_SETTINGS.storageFolder;
 
+    setActiveAppFolder(storageFolder);
+
     return {
       autoDetectBorders:
         typeof parsed.autoDetectBorders === 'boolean'
           ? parsed.autoDetectBorders
           : DEFAULT_SETTINGS.autoDetectBorders,
+      autoCapture:
+        typeof parsed.autoCapture === 'boolean'
+          ? parsed.autoCapture
+          : DEFAULT_SETTINGS.autoCapture,
       sharpenFilter:
         typeof parsed.sharpenFilter === 'boolean'
           ? parsed.sharpenFilter
@@ -140,6 +152,7 @@ export function loadSettings(): AppSettings {
       },
     };
   } catch {
+    setActiveAppFolder(DEFAULT_SETTINGS.storageFolder);
     return { ...DEFAULT_SETTINGS, tags: { ...DEFAULT_SETTINGS.tags } };
   }
 }
@@ -147,6 +160,7 @@ export function loadSettings(): AppSettings {
 export function saveSettings(settings: AppSettings): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    setActiveAppFolder(settings.storageFolder);
   } catch {
     // Ignore quota errors
   }
@@ -218,6 +232,7 @@ export async function getAllDocuments(): Promise<ScannedDoc[]> {
       items.sort(
         (a, b) => b.createdAt - a.createdAt || b.fileName.localeCompare(a.fileName)
       );
+      items.forEach((doc) => ensureDocumentInAppFolder(doc));
       resolve(items);
     };
     req.onerror = () => reject(req.error);

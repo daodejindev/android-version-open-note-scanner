@@ -30,6 +30,7 @@ export type ExportFormat = 'pdf' | 'jpeg' | 'png';
 
 export interface AppSettings {
   autoDetectBorders: boolean;
+  autoCapture: boolean;
   sharpenFilter: boolean;
   lowLightFilter: boolean;
   matchAspect: boolean;

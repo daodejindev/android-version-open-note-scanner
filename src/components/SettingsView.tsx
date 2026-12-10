@@ -199,13 +199,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Détection auto des bords
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                  Détecte automatiquement les contours du document (activée par défaut).
+                  Détecte automatiquement les contours du document et des cartes d&apos;identité (activée par défaut).
                 </div>
               </div>
               <input
                 type="checkbox"
                 checked={settings.autoDetectBorders}
                 onChange={(e) => updateField('autoDetectBorders', e.target.checked)}
+                className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <label className="min-h-[60px] px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 transition-colors">
+              <div>
+                <div className="text-sm font-medium text-slate-900">
+                  Capture automatique au focus
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Déclenche automatiquement la capture pleine résolution dès que la mise au point sur le document est nette (activée par défaut).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.autoCapture !== false}
+                onChange={(e) => updateField('autoCapture', e.target.checked)}
                 className="h-5 w-5 accent-[#C93B4B] rounded cursor-pointer shrink-0"
               />
             </label>
@@ -416,7 +433,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Dossier privé de l&apos;app
                 </label>
                 <span className="text-xs text-slate-500">
-                  Sous-dossier interne isolé (jamais indexé par la galerie)
+                  Stockage local tablette (hors galerie, accessible dans le sélecteur de fichiers pour les formulaires)
                 </span>
               </div>
               <input

@@ -1,6 +1,31 @@
 import { ScannedDoc } from '../types/scanner';
 
 interface AndroidLocalSaverBridge {
+  hasEmbeddedCamera?: () => boolean;
+  startEmbeddedCamera?: () => void;
+  stopEmbeddedCamera?: () => void;
+  setCameraViewport?: (
+    normLeft: number,
+    normTop: number,
+    normWidth: number,
+    normHeight: number
+  ) => void;
+  focusEmbeddedCameraAt?: (
+    normX: number,
+    normY: number,
+    callbackId: string
+  ) => void;
+  toggleEmbeddedTorch?: (enabled: boolean) => boolean;
+  notifyPreviewFrameAck?: () => void;
+  captureEmbeddedHighResPhoto?: (
+    callbackId: string,
+    skipAutofocus: boolean
+  ) => void;
+  captureHighResPhoto?: (callbackId: string) => void;
+  consumePendingCaptureDataUrl?: () => string;
+
+  setActiveAppFolder?: (folderName: string) => void;
+  hasAppFolderFile?: (folderName: string, fileName: string) => boolean;
   saveToAppFolder?: (
     folderName: string,
     fileName: string,
@@ -19,9 +44,18 @@ interface AndroidLocalSaverBridge {
     mimeType: string,
     base64Data: string
   ) => boolean;
-  captureHighResPhoto?: (callbackId: string) => void;
-  consumePendingCaptureDataUrl?: () => string;
 }
+
+export type NativeCameraStateListener = (
+  state: 'ready' | 'denied' | 'error',
+  message: string
+) => void;
+
+export type NativePreviewFrameListener = (
+  dataUrl: string,
+  width: number,
+  height: number
+) => void;
 
 declare global {
   interface Window {
@@ -32,6 +66,18 @@ declare global {
       cancelled: boolean
     ) => void;
     __onAndroidNativeCapture?: (callbackId: string, ok: boolean) => void;
+    __onNativeCameraState?: (state: string, message: string) => void;
+    __onNativePreviewFrame?: (
+      dataUrl: string,
+      width: number,
+      height: number
+    ) => void;
+    __onNativeFocusResult?: (
+      callbackId: string,
+      success: boolean,
+      normX: number,
+      normY: number
+    ) => void;
   }
 }
 
@@ -43,6 +89,10 @@ const pendingExportResolvers = new Map<
 >();
 
 const pendingCaptureResolvers = new Map<string, (dataUrl: string | null) => void>();
+const pendingFocusResolvers = new Map<string, (success: boolean) => void>();
+
+let cameraStateListener: NativeCameraStateListener | null = null;
+let previewFrameListener: NativePreviewFrameListener | null = null;
 
 if (typeof window !== 'undefined') {
   window.__onAndroidExportResult = (
@@ -68,27 +118,129 @@ if (typeof window !== 'undefined') {
       window.AndroidLocalSaver?.consumePendingCaptureDataUrl?.() || '';
     resolver(dataUrl.startsWith('data:image/') ? dataUrl : null);
   };
+
+  window.__onNativeCameraState = (state: string, message: string) => {
+    const normalized: 'ready' | 'denied' | 'error' =
+      state === 'ready' ? 'ready' : state === 'denied' ? 'denied' : 'error';
+    cameraStateListener?.(normalized, message || '');
+  };
+
+  window.__onNativePreviewFrame = (
+    dataUrl: string,
+    width: number,
+    height: number
+  ) => {
+    if (previewFrameListener) {
+      previewFrameListener(dataUrl, width, height);
+    } else {
+      window.AndroidLocalSaver?.notifyPreviewFrameAck?.();
+    }
+  };
+
+  window.__onNativeFocusResult = (callbackId: string, success: boolean) => {
+    const resolver = pendingFocusResolvers.get(callbackId);
+    if (!resolver) return;
+    pendingFocusResolvers.delete(callbackId);
+    resolver(success);
+  };
 }
 
-export function hasNativeHighResCapture(): boolean {
+export function hasEmbeddedCamera(): boolean {
   const bridge =
     typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
   return Boolean(
-    bridge?.captureHighResPhoto && bridge?.consumePendingCaptureDataUrl
+    bridge?.hasEmbeddedCamera?.() &&
+      bridge?.startEmbeddedCamera &&
+      bridge?.captureEmbeddedHighResPhoto
   );
 }
 
-export function captureNativeHighResPhoto(): Promise<string | null> {
+export function subscribeEmbeddedCamera(
+  onState: NativeCameraStateListener,
+  onFrame: NativePreviewFrameListener
+): () => void {
+  cameraStateListener = onState;
+  previewFrameListener = onFrame;
+  return () => {
+    if (cameraStateListener === onState) cameraStateListener = null;
+    if (previewFrameListener === onFrame) previewFrameListener = null;
+  };
+}
+
+export function startEmbeddedCamera(): void {
+  window.AndroidLocalSaver?.startEmbeddedCamera?.();
+}
+
+export function stopEmbeddedCamera(): void {
+  window.AndroidLocalSaver?.stopEmbeddedCamera?.();
+}
+
+export function setEmbeddedCameraViewport(
+  normLeft: number,
+  normTop: number,
+  normWidth: number,
+  normHeight: number
+): void {
+  window.AndroidLocalSaver?.setCameraViewport?.(
+    normLeft,
+    normTop,
+    normWidth,
+    normHeight
+  );
+}
+
+export function ackEmbeddedPreviewFrame(): void {
+  window.AndroidLocalSaver?.notifyPreviewFrameAck?.();
+}
+
+export function focusEmbeddedCameraAt(
+  normX: number,
+  normY: number
+): Promise<boolean> {
   const bridge =
     typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
-  if (!bridge?.captureHighResPhoto || !bridge?.consumePendingCaptureDataUrl) {
+  if (!bridge?.focusEmbeddedCameraAt) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    const callbackId = `foc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingFocusResolvers.set(callbackId, resolve);
+    bridge.focusEmbeddedCameraAt!(normX, normY, callbackId);
+    window.setTimeout(() => {
+      if (pendingFocusResolvers.has(callbackId)) {
+        pendingFocusResolvers.delete(callbackId);
+        resolve(false);
+      }
+    }, 1600);
+  });
+}
+
+export function toggleEmbeddedTorch(enabled: boolean): boolean {
+  return window.AndroidLocalSaver?.toggleEmbeddedTorch?.(enabled) ?? false;
+}
+
+export function captureEmbeddedHighResPhoto(
+  skipAutofocus = false
+): Promise<string | null> {
+  const bridge =
+    typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
+  if (
+    !bridge?.captureEmbeddedHighResPhoto ||
+    !bridge?.consumePendingCaptureDataUrl
+  ) {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
     const callbackId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     pendingCaptureResolvers.set(callbackId, resolve);
-    bridge.captureHighResPhoto!(callbackId);
+    bridge.captureEmbeddedHighResPhoto!(callbackId, skipAutofocus);
   });
+}
+
+export function setActiveAppFolder(folderName: string): void {
+  window.AndroidLocalSaver?.setActiveAppFolder?.(
+    folderName || 'OpenNoteScanner'
+  );
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -108,7 +260,8 @@ function dataUrlToBase64(dataUrl: string): string {
 
 /**
  * Mirrors a document strictly inside the app's private internal folder on Android
- * (getFilesDir()/OpenNoteScanner with .nomedia) — never MediaStore or device Gallery.
+ * (getFilesDir()/OpenNoteScanner with .nomedia) — never MediaStore or device Gallery,
+ * while remaining selectable from online forms via AppVaultDocumentsProvider.
  */
 export function syncDocumentToAppFolder(doc: ScannedDoc): void {
   const bridge = window.AndroidLocalSaver;
@@ -138,6 +291,23 @@ export function syncDocumentToAppFolder(doc: ScannedDoc): void {
     const pageName = `${baseName}-P${String(idx + 1).padStart(2, '0')}.${ext}`;
     bridge.saveToAppFolder!(folder, pageName, dataUrlToBase64(p.dataUrl));
   });
+}
+
+export function ensureDocumentInAppFolder(doc: ScannedDoc): void {
+  const bridge = window.AndroidLocalSaver;
+  if (!bridge?.hasAppFolderFile || !bridge?.saveToAppFolder) return;
+  const folder = doc.folder || 'OpenNoteScanner';
+  if (doc.pdfDataUrl) {
+    const baseName = doc.fileName.replace(/\.(pdf|jpg|jpeg|png)$/i, '');
+    const pdfName = `${baseName}.pdf`;
+    if (!bridge.hasAppFolderFile(folder, pdfName)) {
+      bridge.saveToAppFolder(folder, pdfName, dataUrlToBase64(doc.pdfDataUrl));
+    }
+    return;
+  }
+  if (!bridge.hasAppFolderFile(folder, doc.fileName)) {
+    syncDocumentToAppFolder(doc);
+  }
 }
 
 export function removeDocumentFromAppFolder(doc: ScannedDoc): void {
