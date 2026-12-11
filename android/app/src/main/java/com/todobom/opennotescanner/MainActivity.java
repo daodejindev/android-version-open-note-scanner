@@ -266,8 +266,63 @@ public class MainActivity extends BridgeActivity {
         );
     }
 
+    private CameraSelector activeSelector = CameraSelector.DEFAULT_BACK_CAMERA;
+    private boolean usingBitmapFallbackAnalysis = false;
+    private final Runnable bitmapFallbackRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!embeddedCameraActive || !usingBitmapFallbackAnalysis || previewView == null) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            if (
+                !isCapturingStill &&
+                !previewFrameInFlight &&
+                (now - lastPreviewFrameDispatchMs) >= 320L &&
+                previewView.getWidth() > 0 &&
+                previewView.getHeight() > 0
+            ) {
+                try {
+                    Bitmap bmp = previewView.getBitmap();
+                    if (bmp != null) {
+                        int bw = bmp.getWidth();
+                        int bh = bmp.getHeight();
+                        float scale = Math.min(1f, 440f / Math.max(bw, bh));
+                        Bitmap scaled = scale < 0.999f
+                            ? Bitmap.createScaledBitmap(
+                                bmp,
+                                Math.max(1, Math.round(bw * scale)),
+                                Math.max(1, Math.round(bh * scale)),
+                                true
+                            )
+                            : bmp;
+                        if (scaled != bmp) bmp.recycle();
+                        int outW = scaled.getWidth();
+                        int outH = scaled.getHeight();
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos);
+                        scaled.recycle();
+                        String dataUrl =
+                            "data:image/jpeg;base64," +
+                            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                        previewFrameInFlight = true;
+                        lastPreviewFrameDispatchMs = now;
+                        notifyPreviewFrame(dataUrl, outW, outH);
+                    }
+                } catch (OutOfMemoryError | Exception ignored) {
+                    previewFrameInFlight = false;
+                }
+            }
+            if (embeddedCameraActive && usingBitmapFallbackAnalysis) {
+                mainHandler.postDelayed(this, 340L);
+            }
+        }
+    };
+
     private void bindUseCases(@NonNull ProcessCameraProvider provider) {
         provider.unbindAll();
+        mainHandler.removeCallbacks(bitmapFallbackRunnable);
+        usingBitmapFallbackAnalysis = false;
 
         ResolutionSelector previewResolutionSelector = new ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -309,14 +364,26 @@ public class MainActivity extends BridgeActivity {
         } catch (CameraInfoUnavailableException ignored) {
             selector = CameraSelector.DEFAULT_BACK_CAMERA;
         }
+        activeSelector = selector;
 
-        camera = provider.bindToLifecycle(
-            this,
-            selector,
-            preview,
-            imageCapture,
-            imageAnalysis
-        );
+        try {
+            camera = provider.bindToLifecycle(
+                this,
+                selector,
+                preview,
+                imageCapture,
+                imageAnalysis
+            );
+        } catch (IllegalArgumentException unsupported3Streams) {
+            // Fallback for LEGACY/LIMITED Camera2 tablets supporting only Preview + ImageCapture
+            provider.unbindAll();
+            imageAnalysis.clearAnalyzer();
+            imageAnalysis = null;
+            camera = provider.bindToLifecycle(this, selector, preview, imageCapture);
+            usingBitmapFallbackAnalysis = true;
+            mainHandler.postDelayed(bitmapFallbackRunnable, 400L);
+        }
+
         embeddedCameraActive = true;
         previewFrameInFlight = false;
         if (torchEnabled && camera.getCameraInfo().hasFlashUnit()) {
@@ -325,13 +392,65 @@ public class MainActivity extends BridgeActivity {
         notifyNativeCameraState("ready", "");
     }
 
+    private void rebindTwoUseCasesOnly() {
+        if (cameraProvider == null || previewView == null) return;
+        mainHandler.removeCallbacks(bitmapFallbackRunnable);
+        if (imageAnalysis != null) {
+            imageAnalysis.clearAnalyzer();
+            imageAnalysis = null;
+        }
+        cameraProvider.unbindAll();
+
+        ResolutionSelector previewResolutionSelector = new ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .build();
+        Preview preview = new Preview.Builder()
+            .setResolutionSelector(previewResolutionSelector)
+            .build();
+        preview.setSurfaceProvider(previewView.getSurfaceProvider());
+
+        ResolutionSelector captureResolutionSelector = new ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+            .build();
+        imageCapture = new ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(captureResolutionSelector)
+            .build();
+
+        camera = cameraProvider.bindToLifecycle(
+            this,
+            activeSelector != null ? activeSelector : CameraSelector.DEFAULT_BACK_CAMERA,
+            preview,
+            imageCapture
+        );
+        usingBitmapFallbackAnalysis = true;
+        embeddedCameraActive = true;
+        if (torchEnabled && camera.getCameraInfo().hasFlashUnit()) {
+            camera.getCameraControl().enableTorch(true);
+        }
+        mainHandler.postDelayed(bitmapFallbackRunnable, 400L);
+    }
+
     private void stopEmbeddedCameraInternal(boolean clearDesired) {
         if (clearDesired) {
             embeddedCameraDesired = false;
         }
+        mainHandler.removeCallbacks(bitmapFallbackRunnable);
+        usingBitmapFallbackAnalysis = false;
         embeddedCameraActive = false;
+        isCapturingStill = false;
         previewFrameInFlight = false;
         torchEnabled = false;
+        String abortedCaptureId;
+        synchronized (captureLock) {
+            abortedCaptureId = pendingCaptureCallbackId;
+            pendingCaptureCallbackId = null;
+        }
+        if (abortedCaptureId != null) {
+            CapturedImageStore.clear();
+            notifyNativeCaptureResult(abortedCaptureId, false, "Caméra interrompue");
+        }
         if (camera != null && camera.getCameraInfo().hasFlashUnit()) {
             try {
                 camera.getCameraControl().enableTorch(false);
@@ -503,6 +622,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void captureEmbeddedStill(String callbackId, boolean skipAutofocus) {
+        captureEmbeddedStillInternal(callbackId, skipAutofocus, true);
+    }
+
+    private void captureEmbeddedStillInternal(
+        String callbackId,
+        boolean skipAutofocus,
+        boolean allowTwoStreamRetry
+    ) {
         if (
             imageCapture == null ||
             camera == null ||
@@ -513,7 +640,7 @@ public class MainActivity extends BridgeActivity {
                 pendingCaptureCallbackId = null;
             }
             isCapturingStill = false;
-            notifyNativeCaptureResult(callbackId, false);
+            notifyNativeCaptureResult(callbackId, false, "Caméra non prête");
             return;
         }
 
@@ -528,7 +655,7 @@ public class MainActivity extends BridgeActivity {
                 synchronized (captureLock) {
                     pendingCaptureCallbackId = null;
                 }
-                notifyNativeCaptureResult(callbackId, false);
+                notifyNativeCaptureResult(callbackId, false, "Capture interrompue");
                 return;
             }
             imageCapture.takePicture(
@@ -554,10 +681,10 @@ public class MainActivity extends BridgeActivity {
                                 }
                                 if (cleanBytes != null && cleanBytes.length > 0) {
                                     CapturedImageStore.set(cleanBytes);
-                                    notifyNativeCaptureResult(callbackId, true);
+                                    notifyNativeCaptureResult(callbackId, true, "");
                                 } else {
                                     CapturedImageStore.clear();
-                                    notifyNativeCaptureResult(callbackId, false);
+                                    notifyNativeCaptureResult(callbackId, false, "Image vide");
                                 }
                             });
                         });
@@ -565,25 +692,41 @@ public class MainActivity extends BridgeActivity {
 
                     @Override
                     public void onError(@NonNull ImageCaptureException exception) {
+                        if (allowTwoStreamRetry && imageAnalysis != null && cameraProvider != null) {
+                            try {
+                                rebindTwoUseCasesOnly();
+                                mainHandler.postDelayed(
+                                    () -> captureEmbeddedStillInternal(callbackId, true, false),
+                                    220L
+                                );
+                                return;
+                            } catch (Exception ignored) {
+                                // Fall through to error notification
+                            }
+                        }
                         isCapturingStill = false;
                         synchronized (captureLock) {
                             pendingCaptureCallbackId = null;
                         }
                         CapturedImageStore.clear();
-                        notifyNativeCaptureResult(callbackId, false);
+                        notifyNativeCaptureResult(
+                            callbackId,
+                            false,
+                            exception.getMessage() != null ? exception.getMessage() : "Erreur CameraX"
+                        );
                     }
                 }
             );
         };
 
-        if (skipAutofocus) {
+        int pvW = previewView.getWidth();
+        int pvH = previewView.getHeight();
+        if (skipAutofocus || pvW <= 1 || pvH <= 1) {
             doTake.run();
             return;
         }
 
         CameraControl control = camera.getCameraControl();
-        int pvW = Math.max(1, previewView.getWidth());
-        int pvH = Math.max(1, previewView.getHeight());
         MeteringPoint focusPt = previewView
             .getMeteringPointFactory()
             .createPoint(lastFocusNormX * pvW, lastFocusNormY * pvH);
@@ -608,7 +751,17 @@ public class MainActivity extends BridgeActivity {
 
     private byte[] normalizeOrientationAndStripExif(byte[] rawJpeg, int rotationDegrees) {
         try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(rawJpeg, 0, rawJpeg.length, bounds);
+            int inSample = 1;
+            int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+            while (maxDim / inSample > 4200) {
+                inSample *= 2;
+            }
+
             BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = inSample;
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap decoded = BitmapFactory.decodeByteArray(
                 rawJpeg,
@@ -637,7 +790,7 @@ public class MainActivity extends BridgeActivity {
             }
 
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            oriented.compress(Bitmap.CompressFormat.JPEG, 95, baos);
+            oriented.compress(Bitmap.CompressFormat.JPEG, 92, baos);
             oriented.recycle();
             return baos.toByteArray();
         } catch (OutOfMemoryError | Exception e) {
@@ -703,7 +856,11 @@ public class MainActivity extends BridgeActivity {
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
-    private void notifyNativeCaptureResult(String callbackId, boolean ok) {
+    private void notifyNativeCaptureResult(
+        String callbackId,
+        boolean ok,
+        String errorMsg
+    ) {
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView == null) return;
         final String js =
@@ -711,6 +868,8 @@ public class MainActivity extends BridgeActivity {
             JSONObject.quote(callbackId) +
             "," +
             ok +
+            "," +
+            JSONObject.quote(errorMsg != null ? errorMsg : "") +
             ")";
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
@@ -855,7 +1014,7 @@ public class MainActivity extends BridgeActivity {
         ) {
             synchronized (captureLock) {
                 if (pendingCaptureCallbackId != null) {
-                    notifyNativeCaptureResult(callbackId, false);
+                    notifyNativeCaptureResult(callbackId, false, "Capture déjà en cours");
                     return;
                 }
                 pendingCaptureCallbackId = callbackId;

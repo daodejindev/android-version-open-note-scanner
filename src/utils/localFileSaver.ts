@@ -65,7 +65,11 @@ declare global {
       exported: boolean,
       cancelled: boolean
     ) => void;
-    __onAndroidNativeCapture?: (callbackId: string, ok: boolean) => void;
+    __onAndroidNativeCapture?: (
+      callbackId: string,
+      ok: boolean,
+      errorMsg?: string
+    ) => void;
     __onNativeCameraState?: (state: string, message: string) => void;
     __onNativePreviewFrame?: (
       dataUrl: string,
@@ -88,7 +92,10 @@ const pendingExportResolvers = new Map<
   (status: LocalExportStatus) => void
 >();
 
-const pendingCaptureResolvers = new Map<string, (dataUrl: string | null) => void>();
+const pendingCaptureResolvers = new Map<
+  string,
+  (result: { dataUrl: string | null; error?: string }) => void
+>();
 const pendingFocusResolvers = new Map<string, (success: boolean) => void>();
 
 let cameraStateListener: NativeCameraStateListener | null = null;
@@ -106,17 +113,25 @@ if (typeof window !== 'undefined') {
     resolver(exported && !cancelled ? 'exported' : 'cancelled');
   };
 
-  window.__onAndroidNativeCapture = (callbackId: string, ok: boolean) => {
+  window.__onAndroidNativeCapture = (
+    callbackId: string,
+    ok: boolean,
+    errorMsg?: string
+  ) => {
     const resolver = pendingCaptureResolvers.get(callbackId);
     if (!resolver) return;
     pendingCaptureResolvers.delete(callbackId);
     if (!ok) {
-      resolver(null);
+      resolver({ dataUrl: null, error: errorMsg });
       return;
     }
     const dataUrl =
       window.AndroidLocalSaver?.consumePendingCaptureDataUrl?.() || '';
-    resolver(dataUrl.startsWith('data:image/') ? dataUrl : null);
+    resolver(
+      dataUrl.startsWith('data:image/')
+        ? { dataUrl }
+        : { dataUrl: null, error: 'Image vide ou corrompue' }
+    );
   };
 
   window.__onNativeCameraState = (state: string, message: string) => {
@@ -219,22 +234,38 @@ export function toggleEmbeddedTorch(enabled: boolean): boolean {
   return window.AndroidLocalSaver?.toggleEmbeddedTorch?.(enabled) ?? false;
 }
 
-export function captureEmbeddedHighResPhoto(
+export function captureEmbeddedHighResPhotoDetailed(
   skipAutofocus = false
-): Promise<string | null> {
+): Promise<{ dataUrl: string | null; error?: string }> {
   const bridge =
     typeof window !== 'undefined' ? window.AndroidLocalSaver : undefined;
   if (
     !bridge?.captureEmbeddedHighResPhoto ||
     !bridge?.consumePendingCaptureDataUrl
   ) {
-    return Promise.resolve(null);
+    return Promise.resolve({ dataUrl: null, error: 'Pont natif indisponible' });
   }
   return new Promise((resolve) => {
     const callbackId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    pendingCaptureResolvers.set(callbackId, resolve);
+    const timeoutId = window.setTimeout(() => {
+      if (pendingCaptureResolvers.has(callbackId)) {
+        pendingCaptureResolvers.delete(callbackId);
+        resolve({ dataUrl: null, error: 'Délai de capture dépassé' });
+      }
+    }, 15000);
+    pendingCaptureResolvers.set(callbackId, (res) => {
+      window.clearTimeout(timeoutId);
+      resolve(res);
+    });
     bridge.captureEmbeddedHighResPhoto!(callbackId, skipAutofocus);
   });
+}
+
+export async function captureEmbeddedHighResPhoto(
+  skipAutofocus = false
+): Promise<string | null> {
+  const res = await captureEmbeddedHighResPhotoDetailed(skipAutofocus);
+  return res.dataUrl;
 }
 
 export function setActiveAppFolder(folderName: string): void {

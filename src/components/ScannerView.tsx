@@ -40,7 +40,7 @@ import {
 import { buildCustomFileName, createFileName } from '../utils/storage';
 import {
   ackEmbeddedPreviewFrame,
-  captureEmbeddedHighResPhoto,
+  captureEmbeddedHighResPhotoDetailed,
   focusEmbeddedCameraAt,
   hasEmbeddedCamera,
   setEmbeddedCameraViewport,
@@ -392,8 +392,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const shouldCameraBeActive =
     sourceMode === 'camera' &&
     !pendingFinalize &&
-    !isProcessing &&
-    !isNativeCapturePending &&
     isPageVisible;
   const shouldCameraBeActiveRef = useRef(shouldCameraBeActive);
   shouldCameraBeActiveRef.current = shouldCameraBeActive;
@@ -554,12 +552,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         setIsNativeCapturePending(true);
         setAutoCaptureStage('locked');
         try {
-          const dataUrl = await captureEmbeddedHighResPhoto(skipAutofocus);
-          if (dataUrl) {
-            stopCamera();
-            loadSampleOrFile(dataUrl);
+          const result = await captureEmbeddedHighResPhotoDetailed(skipAutofocus);
+          if (result.dataUrl) {
+            loadSampleOrFile(result.dataUrl);
           } else {
-            onToast('Échec de la capture haute résolution');
+            onToast(
+              result.error
+                ? `Échec de la capture haute résolution (${result.error})`
+                : 'Échec de la capture haute résolution'
+            );
           }
         } catch {
           onToast('Échec de la capture haute résolution');
@@ -682,7 +683,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       isProcessing,
       loadSampleOrFile,
       onToast,
-      stopCamera,
     ]
   );
 
@@ -1109,6 +1109,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       (dataUrl, srcW, srcH) => {
         if (
           !shouldCameraBeActiveRef.current ||
+          isCapturingPhotoRef.current ||
           processorBusyRef.current ||
           !dataUrl
         ) {
@@ -1399,6 +1400,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         video.videoWidth === 0 ||
         !shouldCameraBeActiveRef.current ||
         !isCameraStreamingRef.current ||
+        isCapturingPhotoRef.current ||
         processorBusyRef.current ||
         isProcessing ||
         pendingFinalize
